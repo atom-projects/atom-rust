@@ -1,0 +1,2 @@
+**/mod.rs merge=union
+src/lib.rs merge=union
