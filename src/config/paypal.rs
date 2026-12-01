@@ -19,6 +19,9 @@ pub struct Paypal {
 
     #[env("PAYPAL_CURRENCY", default = "USD")]
     pub currency: String,
+
+    #[env("PAYPAL_WEBHOOK_ID")]
+    pub webhook_id: Option<String>,
 }
 
 impl Paypal {
