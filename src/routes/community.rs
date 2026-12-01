@@ -2,7 +2,7 @@ use laravel::auth::Authenticate;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::{leaderboards, online_users, photos, rules, staff, teams, users};
+use crate::http::handlers::{applications, leaderboards, online_users, photos, rules, staff, teams, users};
 use crate::http::middleware::{check_ban, force_staff_two_factor, maintenance};
 
 pub fn routes(route: &mut Router) {
@@ -23,6 +23,11 @@ pub fn routes(route: &mut Router) {
                 route.get("/teams", teams::index);
                 route.get("/leaderboards", leaderboards::index);
                 route.get("/photos", photos::index);
+                route.get("/applications", applications::index);
+                route.get("/applications/{website_open_position}", applications::show);
+                route
+                    .post("/applications/{website_open_position}", applications::store)
+                    .middleware(Throttle::per_minute(10));
             });
         });
 }

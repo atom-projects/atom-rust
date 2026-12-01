@@ -1,4 +1,5 @@
 pub mod account;
+pub mod applications;
 pub mod bootstrap;
 pub mod leaderboards;
 pub mod online_users;
