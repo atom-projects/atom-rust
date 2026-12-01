@@ -2,10 +2,14 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 use serde_json::json;
 
+use crate::http::handlers::avatar_images;
 use crate::http::handlers::hotel_api::{online_counts, online_users, user_searches, users};
 
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
+    route
+        .get("/avatar-image", avatar_images::show)
+        .middleware(Throttle::per_minute(300).bucket("avatar-images"));
 
     route.middleware(Throttle::per_minute(60).bucket("api")).group(|route| {
         route

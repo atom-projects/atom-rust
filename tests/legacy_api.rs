@@ -120,3 +120,105 @@ async fn a_legacy_search_longer_than_25_characters_is_rejected(app: Application)
 
     Ok(())
 }
+
+fn app_with_an_avatar_imager() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("AVATAR_IMAGER_SECRET", "s".repeat(64)),
+            ("AVATAR_IMAGER_VERSION", "3".to_owned()),
+            ("AVATAR_IMAGER_URL", "/avatars/".to_owned()),
+        ])
+        .create()
+}
+
+fn app_with_a_short_avatar_secret() -> Application {
+    app::testing::configure()
+        .with_env("AVATAR_IMAGER_SECRET", "s".repeat(63))
+        .create()
+}
+
+fn avatar_url(path: &str) -> String {
+    format!(
+        "{}/avatars/v3/{path}",
+        laravel::config().app.url.as_str().trim_end_matches('/')
+    )
+}
+
+#[laravel::test]
+async fn avatar_images_are_not_found_without_a_renderer(app: Application) -> laravel::Result<()> {
+    app.get("/api/avatar-image?figure=hr-100").await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_a_short_avatar_secret)]
+async fn avatar_images_need_a_long_secret(app: Application) -> laravel::Result<()> {
+    app.get("/api/avatar-image?figure=hr-100").await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_an_avatar_imager)]
+async fn a_worn_look_redirects_to_its_signed_image(app: Application) -> laravel::Result<()> {
+    create!(User::factory() { look: "hr-100.hd-180-1", gender: "F" }).await?;
+
+    app.get("/api/avatar-image?figure=hr-100.hd-180-1&direction=3&head_direction=3&gesture=sml&action=wav&frame=0")
+        .await
+        .assert_redirect_to(avatar_url(
+            "hr-100.hd-180-1/daf3edebd3c0062d.f-m-full-3-3-std-wave-sml-0-0-0-still.png",
+        ))
+        .assert_header("cache-control", "public, max-age=86400");
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_an_avatar_imager)]
+async fn a_look_saved_with_a_trailing_dot_draws_a_head(app: Application) -> laravel::Result<()> {
+    create!(User::factory() { look: "hr-100.hd-180-1.", gender: "M" }).await?;
+
+    app.get("/api/avatar-image?figure=hr-100.hd-180-1.&headonly=1&size=s")
+        .await
+        .assert_redirect_to(avatar_url(
+            "hr-100.hd-180-1/333c67cb4b666866.m-s-head-2-2-std-none-nrm-0-0-0-still.png",
+        ));
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_an_avatar_imager)]
+async fn avatar_actions_set_the_posture_and_hand_item(app: Application) -> laravel::Result<()> {
+    create!(User::factory() { look: "hr-115-42.hd-190-1", gender: "M" }).await?;
+
+    app.get("/api/avatar-image?figure=hr-115-42.hd-190-1&direction=5&head_direction=1&action=sit,crr=12")
+        .await
+        .assert_redirect_to(avatar_url(
+            "hr-115-42.hd-190-1/de3e0595e63d8ce4.m-m-full-5-5-sit-none-nrm-0-0-12-still.png",
+        ));
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_an_avatar_imager)]
+async fn a_waving_avatar_without_a_frame_is_animated(app: Application) -> laravel::Result<()> {
+    create!(User::factory() { look: "hr-100.hd-180-1", gender: "M" }).await?;
+
+    app.get("/api/avatar-image?figure=hr-100.hd-180-1&action=wav")
+        .await
+        .assert_redirect_to(avatar_url(
+            "hr-100.hd-180-1/a1abbf28d9c76bfe.m-m-full-2-2-std-wave-nrm-0-0-0-anim.png",
+        ));
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_an_avatar_imager)]
+async fn a_look_nobody_wears_draws_the_default_figure(app: Application) -> laravel::Result<()> {
+    app.get("/api/avatar-image?figure=hr-999")
+        .await
+        .assert_redirect_to(avatar_url(
+            "hr-100-61.hd-180-1.ch-210-66.lg-270-110.sh-305-62/889ea653357ab2ba.m-m-full-2-2-std-none-nrm-0-0-0-still.png",
+        ))
+        .assert_header("cache-control", "no-store");
+
+    Ok(())
+}

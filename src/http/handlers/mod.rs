@@ -5,6 +5,7 @@ pub mod applications;
 pub mod article_comments;
 pub mod article_reactions;
 pub mod articles;
+pub mod avatar_images;
 pub mod badges;
 pub mod ban;
 pub mod bootstrap;
