@@ -1,5 +1,7 @@
+pub mod currencies;
 pub mod permissions;
 pub mod php_crypt;
+pub mod php_values;
 
 use serde::Serialize;
 

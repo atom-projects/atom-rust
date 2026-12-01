@@ -1,4 +1,9 @@
 pub mod account;
+pub mod account_passwords;
+pub mod account_sessions;
 pub mod bootstrap;
+pub mod referral_claims;
 pub mod sessions;
+pub mod two_factor_authentication;
 pub mod two_factor_challenges;
+pub mod two_factor_confirmations;
