@@ -1,3 +1,4 @@
+pub mod client;
 mod cors;
 mod database;
 pub mod logos;

@@ -12,3 +12,14 @@ pub fn int(value: &str) -> i64 {
 
     if negative { -number } else { number }
 }
+
+/// Percent-encodes text the way PHP's `rawurlencode` does (RFC 3986).
+pub fn raw_url_encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (byte as char).to_string(),
+            byte => format!("%{byte:02X}"),
+        })
+        .collect()
+}
