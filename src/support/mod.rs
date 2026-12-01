@@ -5,6 +5,7 @@ pub mod html;
 pub mod installation;
 pub mod locale;
 pub mod money;
+pub mod password_confirmation;
 pub mod permissions;
 pub mod php;
 pub mod php_crypt;

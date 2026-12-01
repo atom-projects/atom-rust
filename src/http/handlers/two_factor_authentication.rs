@@ -1,14 +1,15 @@
 use laravel::auth::Authenticated;
+use laravel::config::Section;
 use laravel::http::{IntoResponse, NoContent};
 use laravel::prelude::*;
 use laravel::validation::{Rule, Rules, ValidatesRequest};
+use serde_json::json;
 
 use crate::actions::two_factor;
+use crate::config::account::Account as AccountConfig;
 use crate::models::User;
 use crate::rules::CurrentPassword;
-use crate::support::Data;
-
-const PASSWORD_CONFIRMATION_SECONDS: i64 = 10_800;
+use crate::support::{Data, password_confirmation};
 
 #[laravel::input]
 pub struct PasswordConfirmation {}
@@ -33,11 +34,20 @@ impl ValidatesRequest for PasswordConfirmation {
     }
 }
 
-pub async fn show(Authenticated(user): Authenticated<User>, session: Session) -> laravel::Result<Response> {
-    let confirmed_at: i64 = session.get("auth.password_confirmed_at").unwrap_or(0);
-
-    if now() - confirmed_at > PASSWORD_CONFIRMATION_SECONDS {
-        laravel::abort!(423, "Password confirmation required.");
+pub async fn show(
+    Authenticated(user): Authenticated<User>,
+    session: Session,
+    config: Section<AccountConfig>,
+) -> laravel::Result<Response> {
+    if password_confirmation::seconds_since(&session) > config.password_timeout_seconds {
+        return Ok((
+            StatusCode::LOCKED,
+            Json(json!({
+                "code": "password_confirmation_required",
+                "message": "Password confirmation required.",
+            })),
+        )
+            .into_response());
     }
 
     setup_response(&user)
@@ -50,7 +60,7 @@ pub async fn store(
 ) -> laravel::Result<Response> {
     two_factor::enable(&mut user).await?;
 
-    session.put("auth.password_confirmed_at", now());
+    password_confirmation::confirm(&session);
 
     setup_response(&user)
 }
@@ -66,8 +76,4 @@ pub async fn destroy(
 
 fn setup_response(user: &User) -> laravel::Result<Response> {
     Ok(Json(Data::new(two_factor::setup(user)?)).with_header("cache-control", "no-store"))
-}
-
-fn now() -> i64 {
-    laravel::now().timestamp().as_second()
 }

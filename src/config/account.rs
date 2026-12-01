@@ -8,6 +8,9 @@ pub struct Account {
     #[env("PASSWORD_RESET_TOKEN_TIME", default = 15)]
     pub password_reset_minutes: i64,
 
+    #[env("AUTH_PASSWORD_TIMEOUT", default = 10800)]
+    pub password_timeout_seconds: i64,
+
     #[env("PAYPAL_CURRENCY", default = "USD")]
     pub storefront_currency: String,
 

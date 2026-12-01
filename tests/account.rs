@@ -1,8 +1,10 @@
 use app::actions::{passwords, two_factor};
 use app::http::handlers::{
-    account, account_passwords, account_sessions, referral_claims, two_factor_authentication, two_factor_confirmations,
+    account, account_passwords, account_sessions, password_confirmations, referral_claims, sessions,
+    two_factor_authentication, two_factor_confirmations,
 };
 use app::models::User;
+use app::services::rcon::RconClient;
 use app::support::php_crypt;
 use laravel::db::{self, col, values};
 use laravel::http::client;
@@ -61,7 +63,11 @@ async fn befriend(player: &User, friend: &User) -> laravel::Result<()> {
 }
 
 fn confirmed_password() -> serde_json::Value {
-    json!({ "auth": { "password_confirmed_at": NOW } })
+    confirmed_password_at(NOW)
+}
+
+fn confirmed_password_at(time: i64) -> serde_json::Value {
+    json!({ "auth": { "password_confirmed_at": time } })
 }
 
 fn code_for(encrypted_secret: &str, time: i64) -> laravel::Result<String> {
@@ -227,22 +233,224 @@ async fn the_two_factor_setup_needs_a_recent_password_confirmation(app: Applicat
         .acting_as(&player)
         .json(json!({}))
         .await
-        .assert_status(423);
+        .assert_status(423)
+        .assert_exact_json(json!({
+            "code": "password_confirmation_required",
+            "message": "Password confirmation required.",
+        }));
 
     app.get(route!(two_factor_authentication::show)?)
         .acting_as(&player)
-        .with_session(json!({ "auth": { "password_confirmed_at": NOW - 10_801 } }))
+        .with_session(confirmed_password_at(NOW - 10_801))
         .json(json!({}))
         .await
         .assert_status(423);
 
+    for confirmed_at in [NOW, NOW - 10_800] {
+        app.get(route!(two_factor_authentication::show)?)
+            .acting_as(&player)
+            .with_session(confirmed_password_at(confirmed_at))
+            .await
+            .assert_ok()
+            .assert_header_contains("cache-control", "no-store")
+            .assert_exact_json(json!({ "data": { "enabled": false, "qr_code": null, "recovery_codes": [] } }));
+    }
+
+    Ok(())
+}
+
+fn short_password_timeout() -> Application {
+    app::testing::configure()
+        .with_env("AUTH_PASSWORD_TIMEOUT", "60")
+        .create()
+}
+
+#[laravel::test(app = short_password_timeout)]
+async fn the_password_timeout_comes_from_the_config(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    app.travel_to(Timestamp::from_second(NOW)?);
+
     app.get(route!(two_factor_authentication::show)?)
         .acting_as(&player)
-        .with_session(confirmed_password())
+        .with_session(confirmed_password_at(NOW - 61))
+        .json(json!({}))
+        .await
+        .assert_status(423);
+    app.get(route!(two_factor_authentication::show)?)
+        .acting_as(&player)
+        .with_session(confirmed_password_at(NOW - 60))
+        .json(json!({}))
+        .await
+        .assert_ok();
+
+    app.get(route!(password_confirmations::show)?)
+        .acting_as(&player)
+        .with_session(confirmed_password_at(NOW - 60))
+        .json(json!({}))
+        .await
+        .assert_exact_json(json!({ "confirmed": false }));
+    app.get(route!(password_confirmations::show)?)
+        .acting_as(&player)
+        .with_session(confirmed_password_at(NOW - 59))
+        .json(json!({}))
+        .await
+        .assert_exact_json(json!({ "confirmed": true }))
+        .assert_header("x-retry-after", "59");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn guests_cannot_confirm_a_password(app: Application) -> laravel::Result<()> {
+    app.post(route!(password_confirmations::store)?)
+        .json(json!({ "password": "password" }))
+        .await
+        .assert_unauthorized();
+    app.get(route!(password_confirmations::show)?)
+        .json(json!({}))
+        .await
+        .assert_unauthorized();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_wrong_password_is_not_confirmed(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+
+    for body in [json!({ "password": "wrong" }), json!({ "password": "" }), json!({})] {
+        app.post(route!(password_confirmations::store)?)
+            .acting_as(&player)
+            .json(body)
+            .await
+            .assert_unprocessable()
+            .assert_invalid_messages(&[("password", "The provided password was incorrect.")])
+            .assert_session_missing("auth.password_confirmed_at");
+    }
+
+    Ok(())
+}
+
+const PHP_ARGON2ID: &str =
+    "$argon2id$v=19$m=65536,t=4,p=1$ZGIzRlo2eUllLkRvN09QRQ$nOfM0PNzoGlYy4SK0XCt8pGpun6sSmEWWyOUYZV74sA";
+const PHP_BCRYPT: &str = "$2y$10$H2RifLjFDxyl7DLo4aqV7OpE54Vi6mHGR54a/Xx9ItbSyXWy/2MwO";
+
+#[laravel::test]
+async fn every_stored_password_kind_confirms_and_opens_the_two_factor_settings(
+    app: Application,
+) -> laravel::Result<()> {
+    app.travel_to(Timestamp::from_second(NOW)?);
+
+    for (stored, password) in [
+        (PHP_ARGON2ID, "Secret123!"),
+        (PHP_BCRYPT, "Secret123!"),
+        ("Legacy-Pass-1!", "Legacy-Pass-1!"),
+    ] {
+        let player = User::factory().create().await?;
+        db::table("users")
+            .filter(col("id").eq(player.id))
+            .update(values! { password: stored })
+            .await?;
+        let player = fresh(&player).await?;
+
+        let confirmed = app
+            .post(route!(password_confirmations::store)?)
+            .acting_as(&player)
+            .json(json!({ "password": password }))
+            .await;
+        confirmed
+            .assert_status(201)
+            .assert_session_has("auth.password_confirmed_at", NOW);
+        assert_eq!(confirmed.json(), json!(""));
+        assert_eq!(fresh(&player).await?.password.as_str(), stored);
+
+        app.get(route!(two_factor_authentication::show)?)
+            .acting_as(&player)
+            .with_cookies_from(&confirmed)
+            .json(json!({}))
+            .await
+            .assert_ok()
+            .assert_json_path("data.enabled", false);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_confirmation_status_reports_a_recent_confirmation(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    app.travel_to(Timestamp::from_second(NOW)?);
+
+    app.get(route!(password_confirmations::show)?)
+        .acting_as(&player)
+        .json(json!({}))
         .await
         .assert_ok()
-        .assert_header_contains("cache-control", "no-store")
-        .assert_exact_json(json!({ "data": { "enabled": false, "qr_code": null, "recovery_codes": [] } }));
+        .assert_exact_json(json!({ "confirmed": false }))
+        .assert_header_missing("x-retry-after");
+
+    app.get(route!(password_confirmations::show)?)
+        .acting_as(&player)
+        .with_session(confirmed_password_at(NOW))
+        .json(json!({}))
+        .await
+        .assert_exact_json(json!({ "confirmed": true }))
+        .assert_header_missing("x-retry-after");
+
+    app.get(route!(password_confirmations::show)?)
+        .acting_as(&player)
+        .with_session(confirmed_password_at(NOW - 10_799))
+        .json(json!({}))
+        .await
+        .assert_exact_json(json!({ "confirmed": true }))
+        .assert_header("x-retry-after", "10799");
+
+    app.get(route!(password_confirmations::show)?)
+        .acting_as(&player)
+        .with_session(confirmed_password_at(NOW - 10_800))
+        .json(json!({}))
+        .await
+        .assert_exact_json(json!({ "confirmed": false }))
+        .assert_header_missing("x-retry-after");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_confirmation_status_takes_a_window_in_seconds(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    app.travel_to(Timestamp::from_second(NOW)?);
+    let status = route!(password_confirmations::show)?;
+
+    for (seconds, confirmed) in [
+        ("30", false),
+        ("61", true),
+        ("60.5", true),
+        ("abc", true),
+        ("1e1", false),
+    ] {
+        app.get(format!("{status}?seconds={seconds}"))
+            .acting_as(&player)
+            .with_session(confirmed_password_at(NOW - 60))
+            .json(json!({}))
+            .await
+            .assert_exact_json(json!({ "confirmed": confirmed }));
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn password_confirmation_is_not_throttled(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+
+    for _ in 0..8 {
+        app.post(route!(password_confirmations::store)?)
+            .acting_as(&player)
+            .json(json!({ "password": "wrong" }))
+            .await
+            .assert_unprocessable();
+    }
 
     Ok(())
 }
@@ -673,6 +881,132 @@ async fn an_online_player_cannot_change_their_account(app: Application) -> larav
 }
 
 #[laravel::test]
+async fn without_the_emulator_an_offline_player_changes_only_the_database(app: Application) -> laravel::Result<()> {
+    let rcon = app.resolve::<RconClient>().await;
+    let player = User::factory().create().await?;
+
+    app.put(route!(account::update)?)
+        .acting_as(&player)
+        .json(json!({ "mail": player.mail, "motto": "Saved offline" }))
+        .await
+        .assert_no_content();
+
+    assert_eq!(fresh(&player).await?.motto.as_deref(), Some("Saved offline"));
+    rcon.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn without_the_emulator_an_online_player_changes_nothing(app: Application) -> laravel::Result<()> {
+    for rcon in [RconClient::fake(), RconClient::fake().connected().unreachable()] {
+        let rcon = app.swap(rcon);
+        let player = User::factory().online().create().await?;
+
+        app.put(route!(account::update)?)
+            .acting_as(&player)
+            .json(json!({ "mail": "changed@example.com", "motto": "Not saved", "current_password": "password" }))
+            .await
+            .assert_unprocessable()
+            .assert_invalid_messages(&[("account", "You must be offline to change your account settings")]);
+
+        let stored = fresh(&player).await?;
+        assert_eq!(stored.motto.as_deref(), Some("I love Atom hotel"));
+        assert_eq!(stored.mail, player.mail);
+        rcon.assert_nothing_sent();
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_connected_emulator_reloads_the_new_motto_for_online_and_offline_players(
+    app: Application,
+) -> laravel::Result<()> {
+    let rcon = app.swap(RconClient::fake().connected());
+    let online = User::factory().online().create().await?;
+    let offline = User::factory().create().await?;
+
+    for player in [&online, &offline] {
+        app.put(route!(account::update)?)
+            .acting_as(player)
+            .json(json!({ "mail": player.mail, "motto": "Live motto" }))
+            .await
+            .assert_no_content();
+
+        assert_eq!(fresh(player).await?.motto.as_deref(), Some("Live motto"));
+        rcon.assert_sent("reload_user_motto", &[&player.id.to_string()]);
+    }
+    assert_eq!(rcon.sent().len(), 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unchanged_motto_is_not_reloaded(app: Application) -> laravel::Result<()> {
+    let rcon = app.swap(RconClient::fake().connected());
+    let player = User::factory().online().create().await?;
+
+    app.put(route!(account::update)?)
+        .acting_as(&player)
+        .json(json!({
+            "mail": "changed@example.com",
+            "motto": "I love Atom hotel",
+            "current_password": "password",
+        }))
+        .await
+        .assert_no_content();
+
+    assert_eq!(fresh(&player).await?.mail.as_deref(), Some("changed@example.com"));
+    rcon.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_motto_is_saved_and_reloaded_before_a_rename_is_refused(app: Application) -> laravel::Result<()> {
+    let rcon = app.swap(RconClient::fake().connected());
+    let player = User::factory().online().create().await?;
+
+    app.put(route!(account::update)?)
+        .acting_as(&player)
+        .json(json!({ "mail": player.mail, "motto": "Renamed?", "username": "FreshName" }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid_messages(&[("username", "You are not allowed to change your username")]);
+
+    let stored = fresh(&player).await?;
+    assert_eq!(stored.motto.as_deref(), Some("Renamed?"));
+    assert_eq!(stored.username, player.username);
+    rcon.assert_sent("reload_user_motto", &[&player.id.to_string()]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rejected_motto_reload_keeps_the_saved_motto_and_reports_the_integration(
+    app: Application,
+) -> laravel::Result<()> {
+    let rcon = app.swap(RconClient::fake().connected().rejecting("User not found"));
+    let player = User::factory().online().create().await?;
+
+    app.put(route!(account::update)?)
+        .acting_as(&player)
+        .json(json!({ "mail": player.mail, "motto": "Saved first", "username": "FreshName" }))
+        .await
+        .assert_status(503)
+        .assert_exact_json(json!({
+            "code": "integration_unavailable",
+            "message": "The integration could not complete this request.",
+        }));
+
+    assert_eq!(fresh(&player).await?.motto.as_deref(), Some("Saved first"));
+    rcon.assert_sent("reload_user_motto", &[&player.id.to_string()]);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn an_enabled_recaptcha_guards_account_changes(app: Application) -> laravel::Result<()> {
     set_setting("google_recaptcha_enabled", "1").await?;
     let player = User::factory().create().await?;
@@ -736,6 +1070,49 @@ async fn players_change_their_password_with_the_current_one(app: Application) ->
         .await;
     app.assert_database_missing("user_sessions", json!({ "user_id": player.id, "revoked_at": null }))
         .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_password_change_logs_out_the_other_devices(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    let other_device = app
+        .post(route!(sessions::store)?)
+        .json(json!({ "username": player.username, "password": "password" }))
+        .await;
+    let this_device = app
+        .post(route!(sessions::store)?)
+        .json(json!({ "username": player.username, "password": "password" }))
+        .await;
+
+    app.get(route!(account::show)?)
+        .with_cookies_from(&other_device)
+        .json(json!({}))
+        .await
+        .assert_ok();
+
+    let changed = app
+        .put(route!(account_passwords::update)?)
+        .with_cookies_from(&this_device)
+        .json(json!({
+            "current_password": "password",
+            "password": "N3wSecret!pass",
+            "password_confirmation": "N3wSecret!pass",
+        }))
+        .await;
+    changed.assert_no_content();
+
+    app.get(route!(account::show)?)
+        .with_cookies_from(&changed)
+        .json(json!({}))
+        .await
+        .assert_ok();
+    app.get(route!(account::show)?)
+        .with_cookies_from(&other_device)
+        .json(json!({}))
+        .await
+        .assert_unauthorized();
 
     Ok(())
 }
@@ -953,6 +1330,118 @@ async fn an_online_player_cannot_claim_without_rcon(app: Application) -> laravel
 
     assert_eq!(referrals_of(&player).await?, Some(4));
     app.assert_database_empty("claimed_referral_logs").await;
+    app.assert_database_missing("user_currencies", json!({ "user_id": player.id, "type": 5 }))
+        .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn without_the_emulator_an_offline_player_gets_the_reward_in_the_database(
+    app: Application,
+) -> laravel::Result<()> {
+    set_setting("referrals_needed", "3").await?;
+    set_setting("referral_reward_amount", "10").await?;
+    for rcon in [RconClient::fake(), RconClient::fake().connected().unreachable()] {
+        let rcon = app.swap(rcon);
+        let player = User::factory().create().await?;
+        give_referrals(&player, 4).await?;
+
+        app.post(route!(referral_claims::store)?)
+            .acting_as(&player)
+            .json(json!({}))
+            .await
+            .assert_no_content();
+
+        assert_eq!(referrals_of(&player).await?, Some(1));
+        app.assert_database_has(
+            "user_currencies",
+            json!({ "user_id": player.id, "type": 5, "amount": 10 }),
+        )
+        .await;
+        rcon.assert_nothing_sent();
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unreachable_emulator_refuses_an_online_claim(app: Application) -> laravel::Result<()> {
+    set_setting("referrals_needed", "3").await?;
+    set_setting("referral_reward_amount", "10").await?;
+    let rcon = app.swap(RconClient::fake().connected().unreachable());
+    let player = User::factory().online().create().await?;
+    give_referrals(&player, 4).await?;
+
+    app.post(route!(referral_claims::store)?)
+        .acting_as(&player)
+        .json(json!({}))
+        .await
+        .assert_status(503)
+        .assert_json_path("code", "integration_unavailable");
+
+    assert_eq!(referrals_of(&player).await?, Some(4));
+    app.assert_database_empty("claimed_referral_logs").await;
+    rcon.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_connected_emulator_grants_the_reward_live_to_online_and_offline_players(
+    app: Application,
+) -> laravel::Result<()> {
+    set_setting("referrals_needed", "3").await?;
+    set_setting("referral_reward_amount", "10").await?;
+    let rcon = app.swap(RconClient::fake().connected());
+    let online = User::factory().online().create().await?;
+    let offline = User::factory().create().await?;
+
+    for player in [&online, &offline] {
+        give_referrals(player, 4).await?;
+
+        app.post(route!(referral_claims::store)?)
+            .acting_as(player)
+            .json(json!({}))
+            .await
+            .assert_no_content();
+
+        assert_eq!(referrals_of(player).await?, Some(1));
+        app.assert_database_has(
+            "claimed_referral_logs",
+            json!({ "user_id": player.id, "ip_address": "127.0.0.1" }),
+        )
+        .await;
+        app.assert_database_missing("user_currencies", json!({ "user_id": player.id, "type": 5 }))
+            .await;
+        rcon.assert_sent("give_user_currency", &[&player.id.to_string(), "diamonds", "10"]);
+    }
+    assert_eq!(rcon.sent().len(), 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rejected_reward_grant_is_reported_after_the_claim_is_saved(app: Application) -> laravel::Result<()> {
+    set_setting("referrals_needed", "3").await?;
+    set_setting("referral_reward_amount", "10").await?;
+    let rcon = app.swap(RconClient::fake().connected().rejecting("User not found"));
+    let player = User::factory().online().create().await?;
+    give_referrals(&player, 4).await?;
+
+    app.post(route!(referral_claims::store)?)
+        .acting_as(&player)
+        .json(json!({}))
+        .await
+        .assert_status(503)
+        .assert_exact_json(json!({
+            "code": "integration_unavailable",
+            "message": "The integration could not complete this request.",
+        }));
+
+    rcon.assert_sent("give_user_currency", &[&player.id.to_string(), "diamonds", "10"]);
+    assert_eq!(referrals_of(&player).await?, Some(1));
+    app.assert_database_count("claimed_referral_logs", 1).await;
     app.assert_database_missing("user_currencies", json!({ "user_id": player.id, "type": 5 }))
         .await;
 

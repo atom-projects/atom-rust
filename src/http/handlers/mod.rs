@@ -16,6 +16,7 @@ pub mod homes;
 pub mod leaderboards;
 pub mod logos;
 pub mod online_users;
+pub mod password_confirmations;
 pub mod password_reset_links;
 pub mod password_resets;
 pub mod paypal_cancellations;

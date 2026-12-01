@@ -1,4 +1,6 @@
+pub mod account;
 pub mod articles;
+pub mod currencies;
 pub mod drawn_badges;
 pub mod homes;
 pub mod logos;

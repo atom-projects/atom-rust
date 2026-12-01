@@ -1,14 +1,13 @@
 use laravel::db::{self, col, values};
 
+use crate::actions::currencies;
 use crate::models::{Settings, User};
-use crate::support::currencies::{self, Currency};
+use crate::support::currencies::Currency;
 use crate::support::php_values;
 
 pub enum Claim {
     Claimed,
     NotEnoughReferrals,
-    /// A player in the hotel keeps their balance in memory, so only RCON could grant it, and this app has no RCON.
-    PlayerOnline,
 }
 
 pub async fn claim(user: &User, ip_address: &str) -> laravel::Result<Claim> {
@@ -35,15 +34,12 @@ pub async fn claim(user: &User, ip_address: &str) -> laravel::Result<Claim> {
         let Some((id, total)) = referrals.filter(|(_, total)| *total >= required) else {
             return Ok(Claim::NotEnoughReferrals);
         };
-        if user.online.unwrap_or_default() {
-            return Ok(Claim::PlayerOnline);
-        }
 
         db::table("user_referrals")
             .filter(col("id").eq(id))
             .update(values! { referrals_total: total - required })
             .await?;
-        currencies::give(user, Currency::Diamonds, reward).await?;
+        currencies::send(user, Currency::Diamonds, reward).await?;
 
         let now = laravel::now().timestamp();
         db::table("claimed_referral_logs")
