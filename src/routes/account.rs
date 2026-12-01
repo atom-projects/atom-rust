@@ -3,8 +3,8 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, account_passwords, account_sessions, password_reset_links, password_resets, referral_claims,
-    registrations, two_factor_authentication, two_factor_confirmations,
+    account, account_passwords, account_sessions, password_confirmations, password_reset_links, password_resets,
+    referral_claims, registrations, two_factor_authentication, two_factor_confirmations,
 };
 use crate::http::middleware::{check_ban, force_staff_two_factor, guest, maintenance};
 
@@ -48,5 +48,13 @@ pub fn routes(route: &mut Router) {
             route.post("/two-factor-authentication", two_factor_authentication::store);
             route.post("/two-factor-authentication/confirm", two_factor_confirmations::store);
             route.delete("/two-factor-authentication", two_factor_authentication::destroy);
+        });
+
+    route
+        .prefix("/user")
+        .middleware((maintenance, check_ban, Authenticate))
+        .group(|route| {
+            route.post("/confirm-password", password_confirmations::store);
+            route.get("/confirmed-password-status", password_confirmations::show);
         });
 }

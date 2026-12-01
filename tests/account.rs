@@ -1,6 +1,7 @@
 use app::actions::{passwords, two_factor};
 use app::http::handlers::{
-    account, account_passwords, account_sessions, referral_claims, two_factor_authentication, two_factor_confirmations,
+    account, account_passwords, account_sessions, password_confirmations, referral_claims, two_factor_authentication,
+    two_factor_confirmations,
 };
 use app::models::User;
 use app::services::rcon::RconClient;
@@ -62,7 +63,11 @@ async fn befriend(player: &User, friend: &User) -> laravel::Result<()> {
 }
 
 fn confirmed_password() -> serde_json::Value {
-    json!({ "auth": { "password_confirmed_at": NOW } })
+    confirmed_password_at(NOW)
+}
+
+fn confirmed_password_at(time: i64) -> serde_json::Value {
+    json!({ "auth": { "password_confirmed_at": time } })
 }
 
 fn code_for(encrypted_secret: &str, time: i64) -> laravel::Result<String> {
@@ -228,22 +233,224 @@ async fn the_two_factor_setup_needs_a_recent_password_confirmation(app: Applicat
         .acting_as(&player)
         .json(json!({}))
         .await
-        .assert_status(423);
+        .assert_status(423)
+        .assert_exact_json(json!({
+            "code": "password_confirmation_required",
+            "message": "Password confirmation required.",
+        }));
 
     app.get(route!(two_factor_authentication::show)?)
         .acting_as(&player)
-        .with_session(json!({ "auth": { "password_confirmed_at": NOW - 10_801 } }))
+        .with_session(confirmed_password_at(NOW - 10_801))
         .json(json!({}))
         .await
         .assert_status(423);
 
+    for confirmed_at in [NOW, NOW - 10_800] {
+        app.get(route!(two_factor_authentication::show)?)
+            .acting_as(&player)
+            .with_session(confirmed_password_at(confirmed_at))
+            .await
+            .assert_ok()
+            .assert_header_contains("cache-control", "no-store")
+            .assert_exact_json(json!({ "data": { "enabled": false, "qr_code": null, "recovery_codes": [] } }));
+    }
+
+    Ok(())
+}
+
+fn short_password_timeout() -> Application {
+    app::testing::configure()
+        .with_env("AUTH_PASSWORD_TIMEOUT", "60")
+        .create()
+}
+
+#[laravel::test(app = short_password_timeout)]
+async fn the_password_timeout_comes_from_the_config(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    app.travel_to(Timestamp::from_second(NOW)?);
+
     app.get(route!(two_factor_authentication::show)?)
         .acting_as(&player)
-        .with_session(confirmed_password())
+        .with_session(confirmed_password_at(NOW - 61))
+        .json(json!({}))
+        .await
+        .assert_status(423);
+    app.get(route!(two_factor_authentication::show)?)
+        .acting_as(&player)
+        .with_session(confirmed_password_at(NOW - 60))
+        .json(json!({}))
+        .await
+        .assert_ok();
+
+    app.get(route!(password_confirmations::show)?)
+        .acting_as(&player)
+        .with_session(confirmed_password_at(NOW - 60))
+        .json(json!({}))
+        .await
+        .assert_exact_json(json!({ "confirmed": false }));
+    app.get(route!(password_confirmations::show)?)
+        .acting_as(&player)
+        .with_session(confirmed_password_at(NOW - 59))
+        .json(json!({}))
+        .await
+        .assert_exact_json(json!({ "confirmed": true }))
+        .assert_header("x-retry-after", "59");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn guests_cannot_confirm_a_password(app: Application) -> laravel::Result<()> {
+    app.post(route!(password_confirmations::store)?)
+        .json(json!({ "password": "password" }))
+        .await
+        .assert_unauthorized();
+    app.get(route!(password_confirmations::show)?)
+        .json(json!({}))
+        .await
+        .assert_unauthorized();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_wrong_password_is_not_confirmed(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+
+    for body in [json!({ "password": "wrong" }), json!({ "password": "" }), json!({})] {
+        app.post(route!(password_confirmations::store)?)
+            .acting_as(&player)
+            .json(body)
+            .await
+            .assert_unprocessable()
+            .assert_invalid_messages(&[("password", "The provided password was incorrect.")])
+            .assert_session_missing("auth.password_confirmed_at");
+    }
+
+    Ok(())
+}
+
+const PHP_ARGON2ID: &str =
+    "$argon2id$v=19$m=65536,t=4,p=1$ZGIzRlo2eUllLkRvN09QRQ$nOfM0PNzoGlYy4SK0XCt8pGpun6sSmEWWyOUYZV74sA";
+const PHP_BCRYPT: &str = "$2y$10$H2RifLjFDxyl7DLo4aqV7OpE54Vi6mHGR54a/Xx9ItbSyXWy/2MwO";
+
+#[laravel::test]
+async fn every_stored_password_kind_confirms_and_opens_the_two_factor_settings(
+    app: Application,
+) -> laravel::Result<()> {
+    app.travel_to(Timestamp::from_second(NOW)?);
+
+    for (stored, password) in [
+        (PHP_ARGON2ID, "Secret123!"),
+        (PHP_BCRYPT, "Secret123!"),
+        ("Legacy-Pass-1!", "Legacy-Pass-1!"),
+    ] {
+        let player = User::factory().create().await?;
+        db::table("users")
+            .filter(col("id").eq(player.id))
+            .update(values! { password: stored })
+            .await?;
+        let player = fresh(&player).await?;
+
+        let confirmed = app
+            .post(route!(password_confirmations::store)?)
+            .acting_as(&player)
+            .json(json!({ "password": password }))
+            .await;
+        confirmed
+            .assert_status(201)
+            .assert_session_has("auth.password_confirmed_at", NOW);
+        assert_eq!(confirmed.json(), json!(""));
+        assert_eq!(fresh(&player).await?.password.as_str(), stored);
+
+        app.get(route!(two_factor_authentication::show)?)
+            .acting_as(&player)
+            .with_cookies_from(&confirmed)
+            .json(json!({}))
+            .await
+            .assert_ok()
+            .assert_json_path("data.enabled", false);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_confirmation_status_reports_a_recent_confirmation(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    app.travel_to(Timestamp::from_second(NOW)?);
+
+    app.get(route!(password_confirmations::show)?)
+        .acting_as(&player)
+        .json(json!({}))
         .await
         .assert_ok()
-        .assert_header_contains("cache-control", "no-store")
-        .assert_exact_json(json!({ "data": { "enabled": false, "qr_code": null, "recovery_codes": [] } }));
+        .assert_exact_json(json!({ "confirmed": false }))
+        .assert_header_missing("x-retry-after");
+
+    app.get(route!(password_confirmations::show)?)
+        .acting_as(&player)
+        .with_session(confirmed_password_at(NOW))
+        .json(json!({}))
+        .await
+        .assert_exact_json(json!({ "confirmed": true }))
+        .assert_header_missing("x-retry-after");
+
+    app.get(route!(password_confirmations::show)?)
+        .acting_as(&player)
+        .with_session(confirmed_password_at(NOW - 10_799))
+        .json(json!({}))
+        .await
+        .assert_exact_json(json!({ "confirmed": true }))
+        .assert_header("x-retry-after", "10799");
+
+    app.get(route!(password_confirmations::show)?)
+        .acting_as(&player)
+        .with_session(confirmed_password_at(NOW - 10_800))
+        .json(json!({}))
+        .await
+        .assert_exact_json(json!({ "confirmed": false }))
+        .assert_header_missing("x-retry-after");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_confirmation_status_takes_a_window_in_seconds(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    app.travel_to(Timestamp::from_second(NOW)?);
+    let status = route!(password_confirmations::show)?;
+
+    for (seconds, confirmed) in [
+        ("30", false),
+        ("61", true),
+        ("60.5", true),
+        ("abc", true),
+        ("1e1", false),
+    ] {
+        app.get(format!("{status}?seconds={seconds}"))
+            .acting_as(&player)
+            .with_session(confirmed_password_at(NOW - 60))
+            .json(json!({}))
+            .await
+            .assert_exact_json(json!({ "confirmed": confirmed }));
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn password_confirmation_is_not_throttled(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+
+    for _ in 0..8 {
+        app.post(route!(password_confirmations::store)?)
+            .acting_as(&player)
+            .json(json!({ "password": "wrong" }))
+            .await
+            .assert_unprocessable();
+    }
 
     Ok(())
 }
