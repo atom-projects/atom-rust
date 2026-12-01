@@ -1,5 +1,9 @@
+mod guest_only;
+
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
+
+pub use guest_only::guest;
 
 #[middleware]
 pub async fn maintenance(request: Request, next: Next) -> Response {

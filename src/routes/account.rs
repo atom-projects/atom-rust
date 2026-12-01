@@ -3,11 +3,20 @@ use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    account, account_passwords, account_sessions, referral_claims, two_factor_authentication, two_factor_confirmations,
+    account, account_passwords, account_sessions, password_reset_links, password_resets, referral_claims,
+    registrations, two_factor_authentication, two_factor_confirmations,
 };
-use crate::http::middleware::{check_ban, force_staff_two_factor, maintenance};
+use crate::http::middleware::{check_ban, force_staff_two_factor, guest, maintenance};
 
 pub fn routes(route: &mut Router) {
+    route
+        .middleware((guest, maintenance, check_ban, Throttle::per_minute(6)))
+        .group(|route| {
+            route.post("/register", registrations::store);
+            route.post("/forgot-password", password_reset_links::store);
+            route.post("/reset-password/{token}", password_resets::store);
+        });
+
     route
         .prefix("/api/v1/me")
         .middleware((maintenance, check_ban, force_staff_two_factor, Authenticate))
