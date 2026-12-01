@@ -1,5 +1,4 @@
 use laravel::db::{self, col};
-use laravel::hash::Password;
 use laravel::validation::{Field, RuleError, ValidationRule};
 use regex::Regex;
 
@@ -82,17 +81,18 @@ impl ValidationRule for BetaCode {
     }
 }
 
-/// Checks the logged-in player's password as PHP `PasswordVerifier` does, legacy passwords included.
+/// Checks the logged-in player's password, argon2, bcrypt or plain text. It never rehashes,
+/// because a new hash would log the player out of the session they are using.
 pub struct CurrentPassword(pub User);
 
 impl ValidationRule for CurrentPassword {
     async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
-        let password = Password::from(field.value.and_then(|value| value.as_str()).unwrap_or_default());
+        let password = field.value.and_then(|value| value.as_str()).unwrap_or_default();
 
-        if passwords::verify(&self.0, &password).await? {
+        if passwords::matches(self.0.password.as_str(), password).await {
             Ok(())
         } else {
-            Err(RuleError::invalid("It seems like your current password is wrong."))
+            Err(field.reject("It seems like your current password is wrong."))
         }
     }
 }

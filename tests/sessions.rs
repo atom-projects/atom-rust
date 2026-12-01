@@ -1,8 +1,9 @@
+use app::actions::passwords;
 use app::http::handlers::sessions;
 use app::models::User;
 use app::support::php_crypt;
 use laravel::db::{self, col, values};
-use laravel::hash;
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -94,10 +95,14 @@ async fn players_with_two_factor_must_pass_the_challenge_first(app: Application)
     Ok(())
 }
 
-const PASSWORD_HASHED_BY_PHP_ARGON2ID: &str =
-    "$argon2id$v=19$m=65536,t=4,p=1$c1gwUlBtd0Z6RlJ1YTlpMw$LCUDNjlgS3Om6aJIhyXQ3qMSuTnin3Q0DBrt7oVHcj0";
-const PASSWORD_HASHED_BY_PHP_ARGON2I: &str =
+const PHP_ARGON2ID: &str =
+    "$argon2id$v=19$m=65536,t=4,p=1$ZGIzRlo2eUllLkRvN09QRQ$nOfM0PNzoGlYy4SK0XCt8pGpun6sSmEWWyOUYZV74sA";
+const PHP_ARGON2ID_OTHER_OPTIONS: &str =
+    "$argon2id$v=19$m=1024,t=2,p=1$THVMTHVZendnbmN5V1BLeg$ms/wGyQBOoAXAqf5tZKSDS1eo4pC06cHBAX+JQhOnGA";
+const PHP_ARGON2I: &str =
     "$argon2i$v=19$m=65536,t=4,p=1$aC9HRnl6c2ZHMHR4dTZLZg$g7McjHriOlF9hbVPa8V5UkmmriYoKCWFXXorZMs8JKY";
+const PHP_BCRYPT: &str = "$2y$10$H2RifLjFDxyl7DLo4aqV7OpE54Vi6mHGR54a/Xx9ItbSyXWy/2MwO";
+const CURRENT_ARGON2ID: &str = "$argon2id$v=19$m=65536,t=4,p=1$";
 
 async fn player_with_stored_password(stored: &str) -> laravel::Result<User> {
     let player = User::factory().create().await?;
@@ -114,80 +119,80 @@ async fn stored_password(player: &User) -> laravel::Result<String> {
     Ok(User::find_or_fail(player.id).await?.password.into_string())
 }
 
-#[laravel::test]
-async fn a_plain_text_password_logs_in_and_is_replaced_by_a_bcrypt_hash(app: Application) -> laravel::Result<()> {
-    let player = player_with_stored_password("Legacy-Pass-1!").await?;
+async fn log_in(app: &Application, player: &User, password: &str) -> laravel::Result<TestResponse> {
+    Ok(app
+        .post(route!(sessions::store)?)
+        .json(json!({ "username": player.username, "password": password }))
+        .await)
+}
 
-    app.post(route!(sessions::store)?)
-        .json(json!({ "username": player.username, "password": "Legacy-Pass-1!" }))
-        .await
+#[laravel::test]
+async fn a_current_php_argon2id_hash_logs_in_and_is_kept(app: Application) -> laravel::Result<()> {
+    let player = player_with_stored_password(PHP_ARGON2ID).await?;
+
+    log_in(&app, &player, "Secret123!")
+        .await?
         .assert_ok()
         .assert_json(json!({ "two_factor": false }))
         .assert_authenticated_as(&player);
 
-    let stored = stored_password(&player).await?;
-    assert!(stored.starts_with("$2y$"));
-    assert!(hash::check("Legacy-Pass-1!", &stored).await);
+    assert_eq!(stored_password(&player).await?, PHP_ARGON2ID);
 
     Ok(())
 }
 
 #[laravel::test]
-async fn a_wrong_plain_text_password_is_rejected_and_kept(app: Application) -> laravel::Result<()> {
-    let player = player_with_stored_password("Legacy-Pass-1!").await?;
+async fn older_hashes_and_plain_text_log_in_and_become_argon2id(app: Application) -> laravel::Result<()> {
+    let older = [
+        (PHP_BCRYPT, "Secret123!"),
+        (PHP_ARGON2I, "Legacy-Pass-1!"),
+        (PHP_ARGON2ID_OTHER_OPTIONS, "Secret123!"),
+        ("Legacy-Pass-1!", "Legacy-Pass-1!"),
+    ];
 
-    app.post(route!(sessions::store)?)
-        .json(json!({ "username": player.username, "password": "legacy-pass-1!" }))
-        .await
-        .assert_unprocessable()
-        .assert_invalid(&["username"])
-        .assert_guest();
-
-    assert_eq!(stored_password(&player).await?, "Legacy-Pass-1!");
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn argon2_hashes_made_by_php_log_in_and_are_replaced_by_bcrypt(app: Application) -> laravel::Result<()> {
-    for stored in [PASSWORD_HASHED_BY_PHP_ARGON2ID, PASSWORD_HASHED_BY_PHP_ARGON2I] {
+    for (stored, password) in older {
         let player = player_with_stored_password(stored).await?;
 
-        app.post(route!(sessions::store)?)
-            .json(json!({ "username": player.username, "password": "Legacy-Pass-1!" }))
-            .await
+        log_in(&app, &player, password)
+            .await?
             .assert_ok()
             .assert_authenticated_as(&player);
 
-        assert!(hash::check("Legacy-Pass-1!", stored_password(&player).await?).await);
+        let rehashed = stored_password(&player).await?;
+        assert!(
+            rehashed.starts_with(CURRENT_ARGON2ID),
+            "{stored} was replaced by {rehashed}"
+        );
+        assert!(passwords::matches(&rehashed, password).await);
     }
 
     Ok(())
 }
 
 #[laravel::test]
-async fn a_wrong_password_for_an_argon2_hash_is_rejected(app: Application) -> laravel::Result<()> {
-    let player = player_with_stored_password(PASSWORD_HASHED_BY_PHP_ARGON2ID).await?;
+async fn wrong_passwords_are_rejected_for_every_stored_kind(app: Application) -> laravel::Result<()> {
+    for stored in [PHP_ARGON2ID, PHP_ARGON2I, PHP_BCRYPT, "Legacy-Pass-1!", ""] {
+        let player = player_with_stored_password(stored).await?;
 
-    app.post(route!(sessions::store)?)
-        .json(json!({ "username": player.username, "password": "wrong" }))
-        .await
-        .assert_unprocessable()
-        .assert_guest();
+        log_in(&app, &player, "legacy-pass-1!")
+            .await?
+            .assert_unprocessable()
+            .assert_invalid(&["username"])
+            .assert_guest();
 
-    assert_eq!(stored_password(&player).await?, PASSWORD_HASHED_BY_PHP_ARGON2ID);
+        assert_eq!(stored_password(&player).await?, stored);
+    }
 
     Ok(())
 }
 
 #[laravel::test]
-async fn an_empty_stored_password_never_logs_in(app: Application) -> laravel::Result<()> {
-    let player = player_with_stored_password("").await?;
-
+async fn an_unknown_username_is_rejected(app: Application) -> laravel::Result<()> {
     app.post(route!(sessions::store)?)
-        .json(json!({ "username": player.username, "password": "anything" }))
+        .json(json!({ "username": "nobody", "password": "Secret123!" }))
         .await
         .assert_unprocessable()
+        .assert_invalid(&["username"])
         .assert_guest();
 
     Ok(())

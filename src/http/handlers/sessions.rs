@@ -31,7 +31,7 @@ pub async fn store(auth: Auth<User>, session: Session, login: ValidRequest<Login
 
     rate_limit::check(&key, limit).await??;
 
-    let Some(user) = validated_user(&auth, &login).await? else {
+    let Some(user) = passwords::attempt(&login.username, &login.password).await? else {
         rate_limit::hit(&key, limit).await?;
 
         invalid!(username => "These credentials do not match our records.");
@@ -55,20 +55,4 @@ pub async fn destroy(auth: Auth<User>) -> laravel::Result<NoContent> {
     auth.logout().await?;
 
     Ok(NoContent)
-}
-
-async fn validated_user(auth: &Auth<User>, login: &Login) -> laravel::Result<Option<User>> {
-    if let Some(user) = auth.validate(&login.username, &login.password).await? {
-        return Ok(Some(user));
-    }
-
-    let Some(user) = User::first_where(User::username.eq(&login.username)).await? else {
-        return Ok(None);
-    };
-
-    if !passwords::verify_legacy(&user, &login.password).await? {
-        return Ok(None);
-    }
-
-    User::find(user.id).await
 }

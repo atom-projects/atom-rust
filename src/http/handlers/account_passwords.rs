@@ -37,8 +37,8 @@ pub async fn update(
     Authenticated(user): Authenticated<User>,
     Valid(change): Valid<PasswordChange>,
 ) -> laravel::Result<NoContent> {
-    auth.update_password(&change.password).await?;
-    passwords::revoke_credentials(&user).await?;
+    let user = passwords::change(&user, &change.password).await?;
+    auth.login(&user).await?;
 
     Ok(NoContent)
 }

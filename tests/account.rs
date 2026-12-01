@@ -1,4 +1,4 @@
-use app::actions::two_factor;
+use app::actions::{passwords, two_factor};
 use app::http::handlers::{
     account, account_passwords, account_sessions, referral_claims, two_factor_authentication, two_factor_confirmations,
 };
@@ -26,6 +26,22 @@ async fn set_permission(permission: &str, min_rank: &str) -> laravel::Result<()>
         .await?;
 
     Ok(())
+}
+
+/// Sets the rank both ways Plus stores it: the `users.rank` column and an active role.
+async fn player_with_rank(level: u8) -> laravel::Result<User> {
+    let player = User::factory().create().rank(u32::from(level)).await?;
+    let role: i64 = db::table("roles")
+        .insert_get_id(
+            values! { slug: format!("level-{level}"), name: format!("Level {level}"), security_level: level },
+            "id",
+        )
+        .await?;
+    db::table("user_roles")
+        .insert(values! { user_id: player.id, role_id: role })
+        .await?;
+
+    Ok(player)
 }
 
 async fn give_currency(player: &User, kind: i32, amount: i32) -> laravel::Result<()> {
@@ -58,6 +74,10 @@ fn code_for(encrypted_secret: &str, time: i64) -> laravel::Result<String> {
         .build_noncompliant();
 
     Ok(totp.generate(u64::try_from(time).unwrap()).to_string())
+}
+
+async fn is_new_hash_of(stored: &str, password: &str) -> bool {
+    stored.starts_with("$argon2id$v=19$m=65536,t=4,p=1$") && passwords::matches(stored, password).await
 }
 
 async fn fresh(player: &User) -> laravel::Result<User> {
@@ -119,8 +139,8 @@ async fn players_read_their_own_account(app: Application) -> laravel::Result<()>
 async fn account_permission_flags_follow_the_website_permissions(app: Application) -> laravel::Result<()> {
     set_permission("generate_logo", "4").await?;
     set_permission("manage_website_tickets", "4").await?;
-    let member = User::factory().create().rank(3_u32).await?;
-    let staff = User::factory().create().rank(4_u32).await?;
+    let member = player_with_rank(3).await?;
+    let staff = player_with_rank(4).await?;
 
     app.get(route!(account::show)?)
         .acting_as(&member)
@@ -705,7 +725,7 @@ async fn players_change_their_password_with_the_current_one(app: Application) ->
         .assert_authenticated_as(&player);
 
     let stored = fresh(&player).await?;
-    assert!(laravel::hash::check("N3wSecret!pass", &stored.password).await);
+    assert!(is_new_hash_of(stored.password.as_str(), "N3wSecret!pass").await);
     assert!(stored.auth_ticket.is_none());
     app.assert_database_missing(
         "users",
@@ -768,7 +788,7 @@ async fn a_password_change_is_validated(app: Application) -> laravel::Result<()>
         .assert_unprocessable()
         .assert_invalid(&["password"]);
 
-    assert!(laravel::hash::check("password", &fresh(&player).await?.password).await);
+    assert!(passwords::matches(fresh(&player).await?.password.as_str(), "password").await);
 
     Ok(())
 }
@@ -792,7 +812,7 @@ async fn a_plain_text_current_password_still_counts(app: Application) -> laravel
         .await
         .assert_no_content();
 
-    assert!(laravel::hash::check("N3wSecret!pass", &fresh(&player).await?.password).await);
+    assert!(is_new_hash_of(fresh(&player).await?.password.as_str(), "N3wSecret!pass").await);
 
     Ok(())
 }
