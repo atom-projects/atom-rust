@@ -1,11 +1,21 @@
+mod article;
+mod article_comment;
+mod article_reaction;
 mod ban;
+mod filtered_word;
 mod setting;
+mod tag;
 mod user;
 mod website_language;
 mod website_maintenance_task;
 
+pub use article::{Article, ArticleFactory};
+pub use article_comment::{ArticleComment, ArticleCommentFactory, ArticleCommentPolicy};
+pub use article_reaction::{ArticleReaction, ArticleReactionFactory, REACTIONS};
 pub use ban::{Ban, BanFactory, BanType};
+pub use filtered_word::FilteredWord;
 pub use setting::{Setting, SettingFactory, Settings};
+pub use tag::{Tag, TagFactory, Taggable, Tagging};
 pub use user::{PublicUser, User, UserFactory};
 pub use website_language::WebsiteLanguage;
 pub use website_maintenance_task::{WebsiteMaintenanceTask, WebsiteMaintenanceTaskFactory};

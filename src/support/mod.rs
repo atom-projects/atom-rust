@@ -1,6 +1,7 @@
 pub mod html;
 pub mod installation;
 pub mod locale;
+pub mod paginated;
 pub mod permissions;
 pub mod php_crypt;
 

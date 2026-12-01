@@ -1,7 +1,12 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
-pub fn purify(html: &str) -> String {
-    ammonia::Builder::empty()
+use ammonia::Builder;
+
+static PURIFIER: LazyLock<Builder<'static>> = LazyLock::new(|| {
+    let mut builder = Builder::empty();
+
+    builder
         .tags(HashSet::from([
             "h1",
             "h2",
@@ -43,7 +48,13 @@ pub fn purify(html: &str) -> String {
             "background-color",
             "text-align",
         ]))
-        .link_rel(None)
-        .clean(html)
-        .to_string()
+        .url_schemes(HashSet::from(["http", "https", "mailto", "ftp", "nntp", "news", "tel"]))
+        .link_rel(None);
+
+    builder
+});
+
+/// Keeps only the tags, attributes and styles that the PHP Purify config allows.
+pub fn purify(html: &str) -> String {
+    PURIFIER.clean(html).to_string()
 }

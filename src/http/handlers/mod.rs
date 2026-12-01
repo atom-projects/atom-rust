@@ -1,4 +1,7 @@
 pub mod account;
+pub mod article_comments;
+pub mod article_reactions;
+pub mod articles;
 pub mod ban;
 pub mod bootstrap;
 pub mod sessions;
