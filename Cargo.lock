@@ -191,10 +191,12 @@ name = "atom-rust"
 version = "0.1.0"
 dependencies = [
  "constant_time_eq 0.6.2",
+ "hex",
  "laravel-rust",
  "mimalloc",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "tokio",
  "totp-rs",
