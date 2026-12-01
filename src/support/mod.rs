@@ -1,9 +1,11 @@
+pub mod community_cache;
 pub mod html;
 pub mod installation;
 pub mod locale;
 pub mod paginated;
 pub mod permissions;
 pub mod php_crypt;
+pub mod resource_collection;
 
 use serde::Serialize;
 

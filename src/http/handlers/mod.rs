@@ -1,9 +1,17 @@
 pub mod account;
+pub mod applications;
 pub mod article_comments;
 pub mod article_reactions;
 pub mod articles;
 pub mod ban;
 pub mod bootstrap;
+pub mod leaderboards;
+pub mod online_users;
+pub mod photos;
+pub mod rules;
 pub mod sessions;
+pub mod staff;
 pub mod status;
+pub mod teams;
 pub mod two_factor_challenges;
+pub mod users;
