@@ -219,6 +219,7 @@ async fn an_interrupted_order_retries_with_its_persisted_reference(app: Applicat
         .json(json!({ "amount": 10 }))
         .await
         .assert_status(503)
+        .assert_json_path("code", "integration_unavailable")
         .assert_json_path("message", "The integration could not complete this request.");
 
     app.post(route!(paypal_orders::store)?)

@@ -6,6 +6,7 @@ use serde_json::{Map, Value, json};
 
 const API_PREFIX: &str = "/api/v1";
 const SERVER_MESSAGE: &str = "The request could not be completed.";
+const INTEGRATION_MESSAGE: &str = "The integration could not complete this request.";
 
 #[middleware]
 pub async fn api_error_codes(request: Request, next: Next) -> laravel::Result<Response> {
@@ -42,12 +43,18 @@ fn with_code(status: StatusCode, mut error: Map<String, Value>) -> Map<String, V
         return error;
     }
 
-    let message = match error.remove("message") {
-        Some(Value::String(message)) if !status.is_server_error() => message,
-        _ => SERVER_MESSAGE.to_owned(),
+    let message = error
+        .remove("message")
+        .and_then(|message| message.as_str().map(str::to_owned));
+    let is_integration_failure =
+        status == StatusCode::SERVICE_UNAVAILABLE && message.as_deref() == Some(INTEGRATION_MESSAGE);
+    let (code, message) = match message {
+        Some(message) if is_integration_failure => ("integration_unavailable", message),
+        Some(message) if !status.is_server_error() => (code(status), message),
+        _ => (code(status), SERVER_MESSAGE.to_owned()),
     };
     let mut coded = Map::new();
-    coded.insert("code".to_owned(), json!(code(status)));
+    coded.insert("code".to_owned(), json!(code));
     coded.insert("message".to_owned(), json!(message));
     if let Some(errors) = error.remove("errors") {
         coded.insert("errors".to_owned(), errors);

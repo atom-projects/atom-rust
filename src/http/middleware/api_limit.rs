@@ -1,7 +1,7 @@
 use laravel::auth::Auth;
+use laravel::http::middleware::Throttle;
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
-use laravel::rate_limit::{self, Limit};
 
 use crate::models::User;
 
@@ -15,11 +15,9 @@ pub async fn api_throttle(auth: Auth<User>, request: Request, next: Next) -> lar
         Some(id) => id.to_string(),
         None => request.ip().to_string(),
     };
-    let key = format!("api:{client}");
-    let limit = Limit::per_minute(60);
 
-    rate_limit::check(&key, limit).await??;
-    rate_limit::hit(&key, limit).await?;
-
-    Ok(next.run(request).await)
+    Throttle::per_minute(60)
+        .by(format!("api:{client}"))
+        .handle(request, next)
+        .await
 }
