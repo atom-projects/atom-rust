@@ -1,3 +1,5 @@
+pub mod installation;
+pub mod locale;
 pub mod permissions;
 pub mod php_crypt;
 
