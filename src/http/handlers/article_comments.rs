@@ -8,7 +8,7 @@ use crate::http::handlers::articles::iso_8601;
 use crate::models::{Article, ArticleComment, ArticleCommentPolicy, PublicUser, User};
 use crate::rules::Wordfilter;
 use crate::support::Data;
-use crate::support::paginated::Paginated;
+use crate::support::resource_collection::ResourceCollection;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -26,7 +26,7 @@ pub struct CommentResource {
     author: PublicUser,
 }
 
-pub async fn index(auth: Auth<User>, article: Article) -> laravel::Result<Json<Paginated<CommentResource>>> {
+pub async fn index(auth: Auth<User>, article: Article) -> laravel::Result<Json<ResourceCollection<CommentResource>>> {
     laravel::abort_if(article.is_trashed(), 404)?;
 
     let comments = article
@@ -43,7 +43,7 @@ pub async fn index(auth: Auth<User>, article: Article) -> laravel::Result<Json<P
     let mut deletable = deletable.into_iter();
     let comments = comments.map(|comment| CommentResource::new(comment, deletable.next().unwrap_or(false)));
 
-    Ok(Json(Paginated::new(comments)?))
+    Ok(Json(ResourceCollection::new(comments)?))
 }
 
 pub async fn store(

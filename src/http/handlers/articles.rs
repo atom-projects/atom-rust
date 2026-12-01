@@ -8,7 +8,7 @@ use laravel::url;
 use serde::Serialize;
 
 use crate::models::{Article, ArticleReaction, PublicUser, User};
-use crate::support::paginated::Paginated;
+use crate::support::resource_collection::ResourceCollection;
 
 #[derive(Serialize)]
 pub struct ArticleResource {
@@ -39,7 +39,7 @@ pub struct AuthorDisplay {
     background_url: String,
 }
 
-pub async fn index() -> laravel::Result<Json<Paginated<ArticleResource>>> {
+pub async fn index() -> laravel::Result<Json<ResourceCollection<ArticleResource>>> {
     let articles = Article::query()
         .filter(Article::deleted_at.is_null())
         .with(Article::user)
@@ -48,7 +48,7 @@ pub async fn index() -> laravel::Result<Json<Paginated<ArticleResource>>> {
         .await?
         .map(ArticleResource::from);
 
-    Ok(Json(Paginated::new(articles)?))
+    Ok(Json(ResourceCollection::new(articles)?))
 }
 
 pub async fn show(auth: Auth<User>, mut article: Article) -> laravel::Result<Json<ArticlePage>> {
