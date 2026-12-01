@@ -1,4 +1,11 @@
 pub mod account;
 pub mod bootstrap;
+pub mod leaderboards;
+pub mod online_users;
+pub mod photos;
+pub mod rules;
 pub mod sessions;
+pub mod staff;
+pub mod teams;
 pub mod two_factor_challenges;
+pub mod users;
