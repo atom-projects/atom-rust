@@ -166,3 +166,17 @@ async fn values_encrypted_here_keep_the_php_format(_app: Application) -> laravel
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_logged_in_player_does_not_take_the_challenge(app: Application) -> laravel::Result<()> {
+    let player = player_with_two_factor().await?;
+
+    app.post(route!(two_factor_challenges::store)?)
+        .acting_as(&player)
+        .json(json!({ "code": "000000" }))
+        .await
+        .assert_ok()
+        .assert_exact_json(json!([]));
+
+    Ok(())
+}
