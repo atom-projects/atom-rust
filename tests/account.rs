@@ -1,7 +1,7 @@
 use app::actions::{passwords, two_factor};
 use app::http::handlers::{
-    account, account_passwords, account_sessions, password_confirmations, referral_claims, two_factor_authentication,
-    two_factor_confirmations,
+    account, account_passwords, account_sessions, password_confirmations, referral_claims, sessions,
+    two_factor_authentication, two_factor_confirmations,
 };
 use app::models::User;
 use app::services::rcon::RconClient;
@@ -1070,6 +1070,49 @@ async fn players_change_their_password_with_the_current_one(app: Application) ->
         .await;
     app.assert_database_missing("user_sessions", json!({ "user_id": player.id, "revoked_at": null }))
         .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_password_change_logs_out_the_other_devices(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    let other_device = app
+        .post(route!(sessions::store)?)
+        .json(json!({ "username": player.username, "password": "password" }))
+        .await;
+    let this_device = app
+        .post(route!(sessions::store)?)
+        .json(json!({ "username": player.username, "password": "password" }))
+        .await;
+
+    app.get(route!(account::show)?)
+        .with_cookies_from(&other_device)
+        .json(json!({}))
+        .await
+        .assert_ok();
+
+    let changed = app
+        .put(route!(account_passwords::update)?)
+        .with_cookies_from(&this_device)
+        .json(json!({
+            "current_password": "password",
+            "password": "N3wSecret!pass",
+            "password_confirmation": "N3wSecret!pass",
+        }))
+        .await;
+    changed.assert_no_content();
+
+    app.get(route!(account::show)?)
+        .with_cookies_from(&changed)
+        .json(json!({}))
+        .await
+        .assert_ok();
+    app.get(route!(account::show)?)
+        .with_cookies_from(&other_device)
+        .json(json!({}))
+        .await
+        .assert_unauthorized();
 
     Ok(())
 }
