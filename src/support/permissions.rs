@@ -20,12 +20,16 @@ pub async fn allows(user: &User, permission: &str) -> laravel::Result<bool> {
     })
     .await?;
 
-    Ok(min_ranks
+    let Some(min_rank) = min_ranks
         .get(permission)
         .cloned()
         .flatten()
         .and_then(|min_rank| min_rank.parse::<u32>().ok())
-        .is_some_and(|min_rank| user.current_rank() >= min_rank))
+    else {
+        return Ok(false);
+    };
+
+    Ok(user.current_rank().await? >= min_rank)
 }
 
 pub async fn allows_in_housekeeping(user: &User, permission: &str) -> laravel::Result<bool> {
@@ -39,9 +43,11 @@ pub async fn allows_in_housekeeping(user: &User, permission: &str) -> laravel::R
     })
     .await?;
 
-    Ok(min_ranks
-        .get(permission)
-        .is_some_and(|min_rank| i64::from(user.current_rank()) >= i64::from(*min_rank)))
+    let Some(min_rank) = min_ranks.get(permission) else {
+        return Ok(false);
+    };
+
+    Ok(i64::from(user.current_rank().await?) >= i64::from(*min_rank))
 }
 
 pub async fn forget() -> laravel::Result<()> {

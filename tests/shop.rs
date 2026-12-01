@@ -31,7 +31,7 @@ async fn reward(kind: ShopItemType, value: &str) -> laravel::Result<ShopItem> {
 }
 
 async fn buyer(balance: u64) -> laravel::Result<User> {
-    User::factory().create().rank(1_u32).website_balance(balance).await
+    User::factory().ranked(1_u32).create().website_balance(balance).await
 }
 
 async fn credits_of(user: &User) -> laravel::Result<i32> {
@@ -482,7 +482,7 @@ async fn gifts_need_a_giftable_package_and_a_known_recipient(app: Application) -
 #[laravel::test]
 async fn rank_limits_apply_to_the_recipient(app: Application) -> laravel::Result<()> {
     let player = buyer(10_000).await?;
-    let staff = User::factory().create().rank(7_u32).await?;
+    let staff = User::factory().ranked(7_u32).create().await?;
     let senior = ShopPackage::factory().create().min_rank(5_u32).await?;
     attach(&senior, &ShopItem::factory().create().await?, 1).await?;
     let junior = ShopPackage::factory().create().max_rank(3_u32).await?;

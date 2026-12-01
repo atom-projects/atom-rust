@@ -54,10 +54,12 @@ impl Settings {
         self.get(key).and_then(|value| value.trim().parse().ok()).unwrap_or(0)
     }
 
-    pub fn requires_two_factor(&self, user: &User) -> bool {
-        self.is_truthy("force_staff_2fa")
-            && user.current_rank() >= self.number("min_staff_rank")
-            && !user.has_two_factor()
+    pub async fn requires_two_factor(&self, user: &User) -> laravel::Result<bool> {
+        if !self.is_truthy("force_staff_2fa") || user.has_two_factor() {
+            return Ok(false);
+        }
+
+        Ok(user.current_rank().await? >= self.number("min_staff_rank"))
     }
 }
 

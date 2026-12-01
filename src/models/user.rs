@@ -1,10 +1,13 @@
 use laravel::auth::{Authenticatable, RememberToken};
+use laravel::db;
 use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 use laravel::time::civil::DateTime;
 use serde::Deserialize;
 use serde::Serialize;
+
+use crate::models::Role;
 
 #[model]
 #[derive(Authenticatable)]
@@ -61,8 +64,19 @@ impl User {
         self.two_factor_secret.is_some() && self.two_factor_confirmed_at.is_some()
     }
 
-    pub fn current_rank(&self) -> u32 {
-        self.rank.unwrap_or(1)
+    pub async fn current_rank(&self) -> laravel::Result<u32> {
+        let user_id = self.id;
+        let level = db::query!(
+            "SELECT MAX(roles.security_level) FROM user_roles \
+             INNER JOIN roles ON roles.id = user_roles.role_id \
+             WHERE user_roles.user_id = {user_id} \
+             AND (user_roles.expires_at IS NULL OR user_roles.expires_at > UTC_TIMESTAMP(6))"
+        )
+        .scalar::<Option<u8>>()
+        .await?
+        .flatten();
+
+        Ok(level.map_or(1, u32::from))
     }
 }
 
@@ -109,6 +123,19 @@ impl UserFactory {
                 .two_factor_recovery_codes(&recovery_codes)
                 .two_factor_confirmed_at(laravel::now())
         })
+    }
+
+    pub fn ranked(self, security_level: u32) -> Self {
+        self.state(move |user, _| user.rank(security_level))
+            .after_creating(move |user| async move {
+                let role = create!(Role::factory() {
+                    security_level: u8::try_from(security_level).unwrap_or(u8::MAX),
+                })
+                .await?;
+                role.users().attach(&user).await?;
+
+                Ok(())
+            })
     }
 
     pub fn online(self) -> Self {

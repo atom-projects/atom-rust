@@ -110,7 +110,7 @@ async fn expired_bans_are_not_shown(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn maintenance_blocks_guests_and_players(app: Application) -> laravel::Result<()> {
     set_setting("maintenance_enabled", "1").await?;
-    let player = User::factory().create().rank(1).await?;
+    let player = User::factory().ranked(1).create().await?;
 
     app.get(route!(account::show)?)
         .json(json!({}))
@@ -131,8 +131,8 @@ async fn maintenance_blocks_guests_and_players(app: Application) -> laravel::Res
 async fn staff_above_the_maintenance_rank_pass_maintenance(app: Application) -> laravel::Result<()> {
     set_setting("maintenance_enabled", "1").await?;
     set_setting("min_maintenance_login_rank", "6").await?;
-    let staff = User::factory().create().rank(6).await?;
-    let moderator = User::factory().create().rank(5).await?;
+    let staff = User::factory().ranked(6).create().await?;
+    let moderator = User::factory().ranked(5).create().await?;
 
     app.get(route!(account::show)?).acting_as(&staff).await.assert_ok();
     app.get(route!(account::show)?)
@@ -147,8 +147,8 @@ async fn staff_above_the_maintenance_rank_pass_maintenance(app: Application) -> 
 async fn the_maintenance_rank_defaults_to_five(app: Application) -> laravel::Result<()> {
     set_setting("maintenance_enabled", "1").await?;
     set_setting("min_maintenance_login_rank", "").await?;
-    let staff = User::factory().create().rank(5).await?;
-    let helper = User::factory().create().rank(4).await?;
+    let staff = User::factory().ranked(5).create().await?;
+    let helper = User::factory().ranked(4).create().await?;
 
     app.get(route!(account::show)?).acting_as(&staff).await.assert_ok();
     app.get(route!(account::show)?)
@@ -270,7 +270,7 @@ async fn ban_verdicts_are_cached_for_45_seconds(app: Application) -> laravel::Re
 async fn staff_without_two_factor_must_configure_it(app: Application) -> laravel::Result<()> {
     set_setting("force_staff_2fa", "1").await?;
     set_setting("min_staff_rank", "4").await?;
-    let staff = User::factory().create().rank(4).await?;
+    let staff = User::factory().ranked(4).create().await?;
 
     app.get(route!(account::show)?)
         .acting_as(&staff)
@@ -288,8 +288,8 @@ async fn staff_without_two_factor_must_configure_it(app: Application) -> laravel
 async fn players_staff_with_two_factor_and_guests_pass_the_two_factor_rule(app: Application) -> laravel::Result<()> {
     set_setting("force_staff_2fa", "1").await?;
     set_setting("min_staff_rank", "4").await?;
-    let player = User::factory().create().rank(3).await?;
-    let staff = User::factory().two_factor("secret", "codes").create().rank(7).await?;
+    let player = User::factory().ranked(3).create().await?;
+    let staff = User::factory().two_factor("secret", "codes").ranked(7).create().await?;
 
     app.get(route!(account::show)?).acting_as(&player).await.assert_ok();
     app.get(route!(account::show)?).acting_as(&staff).await.assert_ok();
@@ -304,7 +304,7 @@ async fn players_staff_with_two_factor_and_guests_pass_the_two_factor_rule(app: 
 #[laravel::test]
 async fn the_two_factor_rule_is_off_by_default(app: Application) -> laravel::Result<()> {
     set_setting("min_staff_rank", "4").await?;
-    let staff = User::factory().create().rank(7).await?;
+    let staff = User::factory().ranked(7).create().await?;
 
     app.get(route!(account::show)?).acting_as(&staff).await.assert_ok();
 
@@ -331,7 +331,7 @@ async fn settings_are_cached_until_they_are_forgotten_or_expire(app: Application
 
 #[laravel::test]
 async fn permissions_are_cached_until_they_are_forgotten(_app: Application) -> laravel::Result<()> {
-    let staff = User::factory().create().rank(4).await?;
+    let staff = User::factory().ranked(4).create().await?;
     db::table("website_permissions")
         .insert(values! { permission: "generate_logo", min_rank: "4" })
         .await?;

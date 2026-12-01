@@ -64,7 +64,7 @@ pub async fn check_ban(auth: Auth<User>, request: Request, next: Next) -> larave
 #[middleware]
 pub async fn force_staff_two_factor(auth: Auth<User>, request: Request, next: Next) -> laravel::Result<Response> {
     if let Some(user) = auth.user().await?
-        && Settings::load().await?.requires_two_factor(&user)
+        && Settings::load().await?.requires_two_factor(&user).await?
     {
         return Ok(denied(
             StatusCode::FORBIDDEN,
@@ -81,7 +81,10 @@ async fn can_bypass_maintenance(auth: &Auth<User>, settings: &Settings) -> larav
         .filter(|rank| *rank > 0)
         .unwrap_or(DEFAULT_MAINTENANCE_RANK);
 
-    Ok(auth.user().await?.is_some_and(|user| user.current_rank() >= min_rank))
+    match auth.user().await? {
+        Some(user) => Ok(user.current_rank().await? >= min_rank),
+        None => Ok(false),
+    }
 }
 
 fn denied(status: StatusCode, code: &str, message: &str) -> Response {

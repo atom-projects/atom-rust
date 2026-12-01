@@ -180,7 +180,7 @@ pub async fn show(
 async fn viewer(user: User, settings: &Settings) -> laravel::Result<Viewer> {
     Ok(Viewer {
         two_factor_enabled: user.has_two_factor(),
-        requires_two_factor: settings.requires_two_factor(&user),
+        requires_two_factor: settings.requires_two_factor(&user).await?,
         can_access_housekeeping: permissions::allows_in_housekeeping(&user, "can_access_housekeeping").await?,
         can_show_housekeeping_link: permissions::allows(&user, "housekeeping_access").await?,
         can_generate_logo: permissions::allows(&user, "generate_logo").await?,

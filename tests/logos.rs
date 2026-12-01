@@ -24,7 +24,7 @@ async fn designer() -> laravel::Result<User> {
         .insert(values! { permission: "generate_logo", min_rank: "4" })
         .await?;
 
-    User::factory().create().rank(4).await
+    User::factory().ranked(4).create().await
 }
 
 async fn cms_logo() -> laravel::Result<Option<String>> {
@@ -54,7 +54,7 @@ async fn guests_cannot_upload_a_logo(app: Application) -> laravel::Result<()> {
 #[laravel::test(app = app_with_logo_folder)]
 async fn players_without_the_permission_cannot_upload_a_logo(app: Application) -> laravel::Result<()> {
     designer().await?;
-    let player = User::factory().create().rank(3).await?;
+    let player = User::factory().ranked(3).create().await?;
 
     app.post(route!(logos::store)?)
         .acting_as(&player)

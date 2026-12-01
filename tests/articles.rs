@@ -301,13 +301,13 @@ async fn comment_delete_rights_follow_the_viewer(app: Application) -> laravel::R
         .await
         .assert_json_path("data.0.can_delete", true);
 
-    let member = create!(User::factory() { rank: 1 }).await?;
+    let member = User::factory().ranked(1).create().await?;
     app.get(&url)
         .acting_as(&member)
         .await
         .assert_json_path("data.0.can_delete", false);
 
-    let moderator = create!(User::factory() { rank: 3 }).await?;
+    let moderator = User::factory().ranked(3).create().await?;
     app.get(&url)
         .acting_as(&moderator)
         .await
@@ -532,7 +532,7 @@ async fn guests_cannot_delete_comments(app: Application) -> laravel::Result<()> 
 async fn players_cannot_delete_comments_of_others(app: Application) -> laravel::Result<()> {
     grant("delete_article_comments", "7").await?;
     let comment = ArticleComment::factory().create().await?;
-    let stranger = create!(User::factory() { rank: 1 }).await?;
+    let stranger = User::factory().ranked(1).create().await?;
 
     app.delete(route!(article_comments::destroy, &comment)?)
         .acting_as(&stranger)
@@ -564,7 +564,7 @@ async fn authors_delete_their_own_comments(app: Application) -> laravel::Result<
 async fn moderators_delete_any_comment(app: Application) -> laravel::Result<()> {
     grant("delete_article_comments", "7").await?;
     let comment = ArticleComment::factory().create().await?;
-    let moderator = create!(User::factory() { rank: 7 }).await?;
+    let moderator = User::factory().ranked(7).create().await?;
 
     app.delete(route!(article_comments::destroy, &comment)?)
         .acting_as(&moderator)

@@ -29,7 +29,7 @@ pub async fn purchase(buyer: &User, package: &ShopPackage, receiver: Option<&str
     let currency = Currency::storefront()?;
     let recipient = resolve_recipient(buyer, package, receiver).await?;
 
-    ensure_eligible(&recipient, package, buyer)?;
+    ensure_eligible(&recipient, package, buyer).await?;
     ensure_within_limit(buyer, package).await?;
     ensure_affordable(buyer, package, currency)?;
 
@@ -52,9 +52,9 @@ async fn resolve_recipient(buyer: &User, package: &ShopPackage, receiver: Option
         .ok_or_else(|| rejected("Recipient not found"))
 }
 
-fn ensure_eligible(recipient: &User, package: &ShopPackage, buyer: &User) -> laravel::Result<()> {
+async fn ensure_eligible(recipient: &User, package: &ShopPackage, buyer: &User) -> laravel::Result<()> {
     let is_gift = recipient.id != buyer.id;
-    let rank = recipient.rank.unwrap_or_default();
+    let rank = recipient.current_rank().await?;
 
     if is_gift && !package.is_giftable {
         return Err(rejected(NOT_GIFTABLE));
@@ -163,7 +163,7 @@ async fn fulfil(buyer: &User, recipient: &User, package: &ShopPackage, currency:
         if recipient.online.unwrap_or_default() {
             return Err(rejected(LOGOUT_FIRST));
         }
-        ensure_eligible(recipient, &package, &buyer)?;
+        ensure_eligible(recipient, &package, &buyer).await?;
         ensure_within_limit(&buyer, &package).await?;
 
         fulfillment::deliver(recipient, &package).await?;

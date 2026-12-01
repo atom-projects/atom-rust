@@ -467,7 +467,7 @@ async fn listed_ips_and_trusted_players_skip_the_lookup(app: Application) -> lar
         .insert(values! { permission: "bypass_vpn", min_rank: "5" })
         .await?;
     app::support::permissions::forget().await?;
-    let staff = User::factory().create().rank(5).await?;
+    let staff = User::factory().ranked(5).create().await?;
     app.post(route!(client_launches::store)?)
         .acting_as(&staff)
         .with_ip([198, 51, 100, 9])

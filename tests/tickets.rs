@@ -21,7 +21,7 @@ async fn ticket_of(player: &User) -> laravel::Result<Ticket> {
 }
 
 async fn staff(rank: u32) -> laravel::Result<User> {
-    User::factory().create().rank(rank).await
+    User::factory().ranked(rank).create().await
 }
 
 async fn manager() -> laravel::Result<User> {

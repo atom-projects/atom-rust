@@ -195,7 +195,7 @@ async fn players_see_staff_roles_with_their_active_members(app: Application) -> 
 async fn hidden_staff_are_only_shown_to_privileged_viewers(app: Application) -> laravel::Result<()> {
     set_setting("min_rank_to_see_hidden_staff", "7").await?;
     let player = User::factory().create().await?;
-    let privileged = User::factory().create().rank(7u32).await?;
+    let privileged = User::factory().ranked(7u32).create().await?;
     let visible_role = create!(Role::factory().staff() { name: "Visible", weight: 2 }).await?;
     let hidden_role = create!(Role::factory().staff().hidden() { name: "Secret", weight: 1 }).await?;
     let visible = User::factory().create().await?;
@@ -264,7 +264,7 @@ async fn leaderboards_rank_players_and_leave_out_staff(app: Application) -> lara
     let viewer = User::factory().create().credits(0).await?;
     let rich = User::factory().create().credits(9000).await?;
     let poor = User::factory().create().credits(100).await?;
-    let staff = User::factory().create().credits(99999).rank(5u32).await?;
+    let staff = User::factory().ranked(5u32).create().credits(99999).await?;
     db::table("user_currencies")
         .insert([
             db::values! { user_id: poor.id, type: 0, amount: 700 },
@@ -305,14 +305,14 @@ async fn leaderboards_keep_the_staff_list_for_the_cache_timer(app: Application) 
     set_setting("enable_caching", "1").await?;
     set_setting("cache_timer", "60").await?;
     let viewer = User::factory().create().credits(0).await?;
-    User::factory().create().credits(99999).rank(5u32).await?;
+    User::factory().ranked(5u32).create().credits(99999).await?;
 
     app.get(route!(leaderboards::index)?)
         .acting_as(&viewer)
         .await
         .assert_ok();
 
-    let promoted = User::factory().create().credits(50000).rank(5u32).await?;
+    let promoted = User::factory().ranked(5u32).create().credits(50000).await?;
 
     app.get(route!(leaderboards::index)?)
         .acting_as(&viewer)

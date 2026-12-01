@@ -71,7 +71,13 @@ async fn staff_ids(settings: &Settings) -> laravel::Result<Vec<i32>> {
     };
 
     community_cache::remember(settings, community_cache::STAFF_IDS, async || {
-        User::query().filter(User::rank.ge(min_rank)).pluck(User::id).await
+        db::table("user_roles")
+            .join("roles", col("roles.id").eq(col("user_roles.role_id")))
+            .filter(col("roles.security_level").ge(min_rank))
+            .filter(col("user_roles.expires_at").is_null() | db::raw!("user_roles.expires_at > UTC_TIMESTAMP(6)"))
+            .distinct()
+            .pluck("user_roles.user_id")
+            .await
     })
     .await
 }

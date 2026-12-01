@@ -30,7 +30,7 @@ async fn set_permission(permission: &str, min_rank: &str) -> laravel::Result<()>
 
 /// Sets the rank both ways Plus stores it: the `users.rank` column and an active role.
 async fn player_with_rank(level: u8) -> laravel::Result<User> {
-    let player = User::factory().create().rank(u32::from(level)).await?;
+    let player = User::factory().ranked(u32::from(level)).create().await?;
     let role: i64 = db::table("roles")
         .insert_get_id(
             values! { slug: format!("level-{level}"), name: format!("Level {level}"), security_level: level },

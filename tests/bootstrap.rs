@@ -153,7 +153,7 @@ async fn navigation_flags_follow_the_website_permissions(app: Application) -> la
     set_setting("min_staff_rank", "4").await?;
 
     for (rank, expected) in [(3, false), (4, true)] {
-        let player = User::factory().create().rank(rank).await?;
+        let player = User::factory().ranked(rank).create().await?;
 
         app.get(route!(bootstrap::show)?)
             .acting_as(&player)
@@ -172,7 +172,7 @@ async fn navigation_flags_follow_the_website_permissions(app: Application) -> la
 async fn staff_with_two_factor_are_not_asked_to_enable_it(app: Application) -> laravel::Result<()> {
     set_setting("force_staff_2fa", "1").await?;
     set_setting("min_staff_rank", "4").await?;
-    let staff = User::factory().two_factor("secret", "codes").create().rank(7).await?;
+    let staff = User::factory().two_factor("secret", "codes").ranked(7).create().await?;
 
     app.get(route!(bootstrap::show)?)
         .acting_as(&staff)
