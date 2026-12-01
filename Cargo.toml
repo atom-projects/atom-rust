@@ -10,6 +10,7 @@ publish = false
 name = "app"
 
 [dependencies]
+ammonia = "4"
 constant_time_eq = "0.6.2"
 laravel-rust = { version = "0.1", features = ["database-mysql", "redis"] }
 mimalloc = "0.1"

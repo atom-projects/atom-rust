@@ -1,3 +1,4 @@
+pub mod html;
 pub mod installation;
 pub mod locale;
 pub mod permissions;
