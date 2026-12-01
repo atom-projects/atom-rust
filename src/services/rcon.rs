@@ -312,11 +312,11 @@ async fn exchange(config: &RconConfig, command: &str, payload: &[u8]) -> Result<
     let mut socket = connect(config).await?;
     let read_timeout = seconds(config.read_timeout_seconds);
 
-    socket
-        .write_all(payload)
-        .await
-        .and(socket.shutdown().await)
-        .map_err(|_| RconError("RCON connection closed before the command was fully written".to_owned()))?;
+    if socket.write_all(payload).await.is_err() || socket.shutdown().await.is_err() {
+        return Err(RconError(
+            "RCON connection closed before the command was fully written".to_owned(),
+        ));
+    }
 
     let frame = read_frame(&mut socket, read_timeout, command).await?;
 
@@ -417,7 +417,7 @@ fn parse_response(command: &str, frame: &[u8]) -> Result<RconResponse, RconError
         .map_err(|_| RconError(format!("Plus RCON command '{command}' returned malformed JSON")))?;
 
     match (decoded["status"].as_i64(), decoded["message"].as_str()) {
-        (Some(status), Some(message)) if decoded["status"].is_i64() || decoded["status"].is_u64() => Ok(RconResponse {
+        (Some(status), Some(message)) => Ok(RconResponse {
             status,
             message: message.to_owned(),
         }),

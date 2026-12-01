@@ -61,7 +61,7 @@ async fn point_settings_at(port: u16) -> laravel::Result<()> {
 
 async fn set_setting(key: &str, value: &str) -> laravel::Result<()> {
     db::table("website_settings")
-        .insert(values! { key: key, value: value, comment: "" })
+        .upsert(values! { key: key, value: value, comment: "" }, ["key"], ["value"])
         .await?;
 
     Ok(())
