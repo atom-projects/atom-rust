@@ -2,19 +2,22 @@ use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
 use crate::http::handlers::{account, bootstrap, sessions, two_factor_challenges};
+use crate::http::middleware::{check_ban, force_staff_two_factor, maintenance};
 use crate::routes;
 
 pub fn routes(route: &mut Router) {
-    route.post("/login", sessions::store);
+    route.post("/login", sessions::store).middleware(check_ban);
     route.post("/logout", sessions::destroy);
     route.post("/two-factor-challenge", two_factor_challenges::store);
 
     route.prefix("/api/v1").group(|route| {
         route.get("/bootstrap", bootstrap::show);
 
-        route.middleware(Authenticate).group(|route| {
-            route.get("/me", account::show);
-        });
+        route
+            .middleware((maintenance, check_ban, force_staff_two_factor, Authenticate))
+            .group(|route| {
+                route.get("/me", account::show);
+            });
     });
 
     routes::platform::routes(route);
