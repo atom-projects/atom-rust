@@ -1,4 +1,5 @@
 pub mod account;
+pub mod avatar_imager;
 pub mod client;
 mod cors;
 mod database;

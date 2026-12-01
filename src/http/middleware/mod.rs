@@ -5,19 +5,23 @@ mod guest_only;
 mod ip_reputation;
 
 use crate::models::{Ban, Settings, User};
+pub use find_retros::find_retros_vote;
+pub use ip_reputation::vpn_checker;
 use laravel::auth::Auth;
 use laravel::cache;
+mod cross_origin;
+
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 use serde_json::json;
 
 pub use api_errors::api_error_codes;
 pub use api_limit::api_throttle;
-pub use find_retros::find_retros_vote;
 pub use guest_only::guest;
-pub use ip_reputation::vpn_checker;
 
 const DEFAULT_MAINTENANCE_RANK: u32 = 5;
+
+pub use cross_origin::legacy_cors;
 
 #[middleware]
 pub async fn maintenance(auth: Auth<User>, request: Request, next: Next) -> laravel::Result<Response> {

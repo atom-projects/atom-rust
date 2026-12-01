@@ -1,3 +1,4 @@
+pub mod avatar_images;
 pub mod community_cache;
 pub mod currencies;
 pub mod dates;

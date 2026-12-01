@@ -197,3 +197,28 @@ async fn an_unknown_username_is_rejected(app: Application) -> laravel::Result<()
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_logged_in_player_cannot_log_in_again(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    let other = User::factory().create().await?;
+
+    app.post(route!(sessions::store)?)
+        .acting_as(&player)
+        .json(json!({ "username": other.username, "password": "password" }))
+        .await
+        .assert_ok()
+        .assert_exact_json(json!([]));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn guests_cannot_log_out(app: Application) -> laravel::Result<()> {
+    app.post(route!(sessions::destroy)?)
+        .json(json!({}))
+        .await
+        .assert_unauthorized();
+
+    Ok(())
+}

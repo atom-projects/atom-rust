@@ -17,6 +17,7 @@ getrandom = "0.3"
 image = { version = "0.25", default-features = false, features = ["gif"] }
 argon2 = "0.5"
 hex = "0.4"
+hmac = "0.13"
 laravel-rust = { version = "0.1", features = ["database-mysql", "redis"] }
 mimalloc = "0.1"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }

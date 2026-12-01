@@ -1,7 +1,7 @@
 use laravel::foundation::ApplicationBuilder;
 use laravel::{Application, model};
 
-use crate::http::middleware::{api_error_codes, api_throttle};
+use crate::http::middleware::{api_error_codes, api_throttle, legacy_cors};
 use crate::models::User;
 use crate::routes;
 
@@ -17,6 +17,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_middleware(|middleware, _| {
             middleware.prepend(api_error_codes);
+            middleware.append(legacy_cors);
             middleware.web(|web| {
                 web.append(api_throttle);
             });
