@@ -3,12 +3,11 @@ use std::collections::HashMap;
 use laravel::model::{FoundOrCreated, create};
 use laravel::prelude::*;
 use laravel::time::Timestamp;
-use laravel::validation::{Rule, Rules, ValidatesRequest, invalid};
+use laravel::validation::{Rules, ValidatesRequest, invalid};
 use serde::Serialize;
 
-use crate::config::captcha::Captcha;
-use crate::models::{Settings, User, WebsiteOpenPosition, WebsiteStaffApplication};
-use crate::rules::{Recaptcha, Turnstile};
+use crate::models::{User, WebsiteOpenPosition, WebsiteStaffApplication};
+use crate::rules::with_captcha;
 use crate::support::Data;
 
 const RANK: &str = "rank";
@@ -35,15 +34,7 @@ impl ValidatesRequest for StoreApplication {
     }
 
     async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> {
-        let settings = Settings::load().await?;
-        let config = laravel::config();
-        let captcha = config.section::<Captcha>();
-        let recaptcha = Recaptcha::new(&settings, captcha, request.ip().to_string());
-        let turnstile = Turnstile::new(&settings, captcha);
-
-        Ok(rules
-            .field("g-recaptcha-response", [Rule::custom(recaptcha)])
-            .field("cf-turnstile-response", [Rule::custom(turnstile)]))
+        Ok(with_captcha(rules, request.ip()))
     }
 }
 

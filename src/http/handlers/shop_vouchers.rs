@@ -1,12 +1,11 @@
 use laravel::auth::Authenticated;
 use laravel::prelude::*;
-use laravel::validation::{Rule, Rules, ValidatesRequest};
+use laravel::validation::{Rules, ValidatesRequest};
 use serde::Serialize;
 
 use crate::actions::shop::vouchers;
-use crate::config::captcha::Captcha;
-use crate::models::{Settings, User};
-use crate::rules::{Recaptcha, Turnstile};
+use crate::models::User;
+use crate::rules::with_captcha;
 use crate::support::Data;
 use crate::support::money::Currency;
 
@@ -26,23 +25,7 @@ impl ValidatesRequest for RedeemVoucher {
     }
 
     async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> {
-        let settings = Settings::load().await?;
-        let config = laravel::config();
-        let captcha = config.section::<Captcha>();
-
-        Ok(rules
-            .field(
-                "g-recaptcha-response",
-                [Rule::custom(Recaptcha::new(
-                    &settings,
-                    captcha,
-                    request.ip().to_string(),
-                ))],
-            )
-            .field(
-                "cf-turnstile-response",
-                [Rule::custom(Turnstile::new(&settings, captcha))],
-            ))
+        Ok(with_captcha(rules, request.ip()))
     }
 }
 

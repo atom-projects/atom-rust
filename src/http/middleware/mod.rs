@@ -5,6 +5,7 @@ mod ip_reputation;
 
 pub use find_retros::find_retros_vote;
 pub use ip_reputation::vpn_checker;
+mod guest_only;
 
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
@@ -13,6 +14,8 @@ use serde_json::json;
 use crate::models::{Ban, Settings, User};
 
 const DEFAULT_MAINTENANCE_RANK: u32 = 5;
+
+pub use guest_only::guest;
 
 #[middleware]
 pub async fn maintenance(auth: Auth<User>, request: Request, next: Next) -> laravel::Result<Response> {

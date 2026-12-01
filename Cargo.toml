@@ -15,9 +15,13 @@ base64 = "0.22"
 constant_time_eq = "0.6.2"
 getrandom = "0.3"
 image = { version = "0.25", default-features = false, features = ["gif"] }
+argon2 = "0.5"
 hex = "0.4"
 laravel-rust = { version = "0.1", features = ["database-mysql", "redis"] }
 mimalloc = "0.1"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+rand = "0.9"
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
@@ -25,6 +29,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "time"] }
 totp-rs = "6"
 tracing = "0.1"
+url = "2"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

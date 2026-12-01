@@ -6,6 +6,7 @@ use laravel::rate_limit::{self, Limit};
 use laravel::validation::{ValidRequest, invalid};
 use serde::Serialize;
 
+use crate::actions::passwords;
 use crate::models::User;
 
 #[laravel::input]
@@ -30,7 +31,7 @@ pub async fn store(auth: Auth<User>, session: Session, login: ValidRequest<Login
 
     rate_limit::check(&key, limit).await??;
 
-    let Some(user) = auth.validate(&login.username, &login.password).await? else {
+    let Some(user) = passwords::attempt(&login.username, &login.password).await? else {
         rate_limit::hit(&key, limit).await?;
 
         invalid!(username => "These credentials do not match our records.");

@@ -1,4 +1,4 @@
-pub mod captcha;
+pub mod account;
 pub mod client;
 mod cors;
 mod database;

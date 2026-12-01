@@ -1,4 +1,5 @@
 pub mod community_cache;
+pub mod currencies;
 pub mod dates;
 pub mod html;
 pub mod installation;
@@ -7,6 +8,7 @@ pub mod money;
 pub mod permissions;
 pub mod php;
 pub mod php_crypt;
+pub mod php_values;
 pub mod resource_collection;
 
 use serde::Serialize;
