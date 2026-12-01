@@ -1,13 +1,14 @@
 use laravel::auth::Authenticated;
 use laravel::config::Section;
 use laravel::db::{self, col};
-use laravel::http::NoContent;
-use laravel::model::update;
+use laravel::http::{IntoResponse, NoContent};
 use laravel::prelude::*;
-use laravel::validation::{Rule, Rules, Sometimes, ValidatesRequest, invalid};
+use laravel::validation::{Rule, Rules, Sometimes, ValidatesRequest};
 use serde::Serialize;
 
+use crate::actions::account;
 use crate::config::account::Account as AccountConfig;
+use crate::http::integration;
 use crate::models::{PublicUser, Settings, User};
 use crate::rules::{CurrentPassword, UsernameFormat, Wordfilter, with_captcha};
 use crate::support::currencies::{self, Currency};
@@ -131,24 +132,13 @@ pub async fn show(
 pub async fn update(
     Authenticated(mut user): Authenticated<User>,
     Valid(change): Valid<AccountChange>,
-) -> laravel::Result<NoContent> {
-    if user.online.unwrap_or_default() {
-        invalid!(account => "You must be offline to change your account settings");
+) -> laravel::Result<Response> {
+    let username = change.username.present().map(String::as_str);
+
+    match account::update(&mut user, change.mail, change.motto, username).await {
+        Ok(()) => Ok(NoContent.into_response()),
+        Err(error) => integration::rescue(error),
     }
-
-    update!(user {
-        mail: Some(change.mail),
-        motto: Some(change.motto.unwrap_or_default()),
-    })
-    .await?;
-
-    if let Sometimes::Present(username) = change.username
-        && username != user.username
-    {
-        invalid!(username => "You are not allowed to change your username");
-    }
-
-    Ok(NoContent)
 }
 
 async fn referrals_total(user: &User) -> laravel::Result<i64> {

@@ -3,6 +3,7 @@ use app::http::handlers::{
     account, account_passwords, account_sessions, referral_claims, two_factor_authentication, two_factor_confirmations,
 };
 use app::models::User;
+use app::services::rcon::RconClient;
 use app::support::php_crypt;
 use laravel::db::{self, col, values};
 use laravel::http::client;
@@ -673,6 +674,132 @@ async fn an_online_player_cannot_change_their_account(app: Application) -> larav
 }
 
 #[laravel::test]
+async fn without_the_emulator_an_offline_player_changes_only_the_database(app: Application) -> laravel::Result<()> {
+    let rcon = app.resolve::<RconClient>().await;
+    let player = User::factory().create().await?;
+
+    app.put(route!(account::update)?)
+        .acting_as(&player)
+        .json(json!({ "mail": player.mail, "motto": "Saved offline" }))
+        .await
+        .assert_no_content();
+
+    assert_eq!(fresh(&player).await?.motto.as_deref(), Some("Saved offline"));
+    rcon.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn without_the_emulator_an_online_player_changes_nothing(app: Application) -> laravel::Result<()> {
+    for rcon in [RconClient::fake(), RconClient::fake().connected().unreachable()] {
+        let rcon = app.swap(rcon);
+        let player = User::factory().online().create().await?;
+
+        app.put(route!(account::update)?)
+            .acting_as(&player)
+            .json(json!({ "mail": "changed@example.com", "motto": "Not saved", "current_password": "password" }))
+            .await
+            .assert_unprocessable()
+            .assert_invalid_messages(&[("account", "You must be offline to change your account settings")]);
+
+        let stored = fresh(&player).await?;
+        assert_eq!(stored.motto.as_deref(), Some("I love Atom hotel"));
+        assert_eq!(stored.mail, player.mail);
+        rcon.assert_nothing_sent();
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_connected_emulator_reloads_the_new_motto_for_online_and_offline_players(
+    app: Application,
+) -> laravel::Result<()> {
+    let rcon = app.swap(RconClient::fake().connected());
+    let online = User::factory().online().create().await?;
+    let offline = User::factory().create().await?;
+
+    for player in [&online, &offline] {
+        app.put(route!(account::update)?)
+            .acting_as(player)
+            .json(json!({ "mail": player.mail, "motto": "Live motto" }))
+            .await
+            .assert_no_content();
+
+        assert_eq!(fresh(player).await?.motto.as_deref(), Some("Live motto"));
+        rcon.assert_sent("reload_user_motto", &[&player.id.to_string()]);
+    }
+    assert_eq!(rcon.sent().len(), 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unchanged_motto_is_not_reloaded(app: Application) -> laravel::Result<()> {
+    let rcon = app.swap(RconClient::fake().connected());
+    let player = User::factory().online().create().await?;
+
+    app.put(route!(account::update)?)
+        .acting_as(&player)
+        .json(json!({
+            "mail": "changed@example.com",
+            "motto": "I love Atom hotel",
+            "current_password": "password",
+        }))
+        .await
+        .assert_no_content();
+
+    assert_eq!(fresh(&player).await?.mail.as_deref(), Some("changed@example.com"));
+    rcon.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_motto_is_saved_and_reloaded_before_a_rename_is_refused(app: Application) -> laravel::Result<()> {
+    let rcon = app.swap(RconClient::fake().connected());
+    let player = User::factory().online().create().await?;
+
+    app.put(route!(account::update)?)
+        .acting_as(&player)
+        .json(json!({ "mail": player.mail, "motto": "Renamed?", "username": "FreshName" }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid_messages(&[("username", "You are not allowed to change your username")]);
+
+    let stored = fresh(&player).await?;
+    assert_eq!(stored.motto.as_deref(), Some("Renamed?"));
+    assert_eq!(stored.username, player.username);
+    rcon.assert_sent("reload_user_motto", &[&player.id.to_string()]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rejected_motto_reload_keeps_the_saved_motto_and_reports_the_integration(
+    app: Application,
+) -> laravel::Result<()> {
+    let rcon = app.swap(RconClient::fake().connected().rejecting("User not found"));
+    let player = User::factory().online().create().await?;
+
+    app.put(route!(account::update)?)
+        .acting_as(&player)
+        .json(json!({ "mail": player.mail, "motto": "Saved first", "username": "FreshName" }))
+        .await
+        .assert_status(503)
+        .assert_exact_json(json!({
+            "code": "integration_unavailable",
+            "message": "The integration could not complete this request.",
+        }));
+
+    assert_eq!(fresh(&player).await?.motto.as_deref(), Some("Saved first"));
+    rcon.assert_sent("reload_user_motto", &[&player.id.to_string()]);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn an_enabled_recaptcha_guards_account_changes(app: Application) -> laravel::Result<()> {
     set_setting("google_recaptcha_enabled", "1").await?;
     let player = User::factory().create().await?;
@@ -953,6 +1080,118 @@ async fn an_online_player_cannot_claim_without_rcon(app: Application) -> laravel
 
     assert_eq!(referrals_of(&player).await?, Some(4));
     app.assert_database_empty("claimed_referral_logs").await;
+    app.assert_database_missing("user_currencies", json!({ "user_id": player.id, "type": 5 }))
+        .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn without_the_emulator_an_offline_player_gets_the_reward_in_the_database(
+    app: Application,
+) -> laravel::Result<()> {
+    set_setting("referrals_needed", "3").await?;
+    set_setting("referral_reward_amount", "10").await?;
+    for rcon in [RconClient::fake(), RconClient::fake().connected().unreachable()] {
+        let rcon = app.swap(rcon);
+        let player = User::factory().create().await?;
+        give_referrals(&player, 4).await?;
+
+        app.post(route!(referral_claims::store)?)
+            .acting_as(&player)
+            .json(json!({}))
+            .await
+            .assert_no_content();
+
+        assert_eq!(referrals_of(&player).await?, Some(1));
+        app.assert_database_has(
+            "user_currencies",
+            json!({ "user_id": player.id, "type": 5, "amount": 10 }),
+        )
+        .await;
+        rcon.assert_nothing_sent();
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unreachable_emulator_refuses_an_online_claim(app: Application) -> laravel::Result<()> {
+    set_setting("referrals_needed", "3").await?;
+    set_setting("referral_reward_amount", "10").await?;
+    let rcon = app.swap(RconClient::fake().connected().unreachable());
+    let player = User::factory().online().create().await?;
+    give_referrals(&player, 4).await?;
+
+    app.post(route!(referral_claims::store)?)
+        .acting_as(&player)
+        .json(json!({}))
+        .await
+        .assert_status(503)
+        .assert_json_path("code", "integration_unavailable");
+
+    assert_eq!(referrals_of(&player).await?, Some(4));
+    app.assert_database_empty("claimed_referral_logs").await;
+    rcon.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_connected_emulator_grants_the_reward_live_to_online_and_offline_players(
+    app: Application,
+) -> laravel::Result<()> {
+    set_setting("referrals_needed", "3").await?;
+    set_setting("referral_reward_amount", "10").await?;
+    let rcon = app.swap(RconClient::fake().connected());
+    let online = User::factory().online().create().await?;
+    let offline = User::factory().create().await?;
+
+    for player in [&online, &offline] {
+        give_referrals(player, 4).await?;
+
+        app.post(route!(referral_claims::store)?)
+            .acting_as(player)
+            .json(json!({}))
+            .await
+            .assert_no_content();
+
+        assert_eq!(referrals_of(player).await?, Some(1));
+        app.assert_database_has(
+            "claimed_referral_logs",
+            json!({ "user_id": player.id, "ip_address": "127.0.0.1" }),
+        )
+        .await;
+        app.assert_database_missing("user_currencies", json!({ "user_id": player.id, "type": 5 }))
+            .await;
+        rcon.assert_sent("give_user_currency", &[&player.id.to_string(), "diamonds", "10"]);
+    }
+    assert_eq!(rcon.sent().len(), 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rejected_reward_grant_is_reported_after_the_claim_is_saved(app: Application) -> laravel::Result<()> {
+    set_setting("referrals_needed", "3").await?;
+    set_setting("referral_reward_amount", "10").await?;
+    let rcon = app.swap(RconClient::fake().connected().rejecting("User not found"));
+    let player = User::factory().online().create().await?;
+    give_referrals(&player, 4).await?;
+
+    app.post(route!(referral_claims::store)?)
+        .acting_as(&player)
+        .json(json!({}))
+        .await
+        .assert_status(503)
+        .assert_exact_json(json!({
+            "code": "integration_unavailable",
+            "message": "The integration could not complete this request.",
+        }));
+
+    rcon.assert_sent("give_user_currency", &[&player.id.to_string(), "diamonds", "10"]);
+    assert_eq!(referrals_of(&player).await?, Some(1));
+    app.assert_database_count("claimed_referral_logs", 1).await;
     app.assert_database_missing("user_currencies", json!({ "user_id": player.id, "type": 5 }))
         .await;
 
