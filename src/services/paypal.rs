@@ -108,6 +108,30 @@ impl PaypalClient {
 
         respond(request.await)
     }
+
+    // A failed verification request counts as unverified; PayPal retries the delivery later.
+    pub async fn verify_webhook_signature(&self, verification: &Value) -> bool {
+        let request = client::post(format!("{}/v1/notifications/verify-webhook-signature", self.api_url))
+            .token(&self.token)
+            .accept_json()
+            .json(verification);
+
+        match request.await {
+            Ok(response) if response.successful() => response
+                .json::<Value>()
+                .is_ok_and(|body| body["verification_status"] == "SUCCESS"),
+            Ok(response) => {
+                tracing::warn!(status = %response.status(), "PayPal webhook verification request was rejected.");
+
+                false
+            }
+            Err(error) => {
+                tracing::warn!(%error, "PayPal webhook verification request failed.");
+
+                false
+            }
+        }
+    }
 }
 
 // PayPal's 4xx answers come back as an `error` document, as the PHP SDK returned them...
