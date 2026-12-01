@@ -2,7 +2,7 @@ use laravel::auth::Authenticate;
 use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
-use crate::http::handlers::badges;
+use crate::http::handlers::{badges, rare_values};
 use crate::http::middleware::{check_ban, force_staff_two_factor, maintenance};
 
 pub fn routes(route: &mut Router) {
@@ -14,5 +14,7 @@ pub fn routes(route: &mut Router) {
             route
                 .post("/badges", badges::store)
                 .middleware(Throttle::per_minute(10));
+            route.get("/rare-values", rare_values::index);
+            route.get("/rare-values/{rare_value}", rare_values::show);
         });
 }
