@@ -1,3 +1,4 @@
+pub mod html;
 pub mod permissions;
 pub mod php_crypt;
 
