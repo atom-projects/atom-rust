@@ -1,4 +1,5 @@
 pub mod html;
+pub mod paginated;
 pub mod permissions;
 pub mod php_crypt;
 
