@@ -1,5 +1,11 @@
 use laravel::auth::Auth;
 use laravel::cache;
+mod find_retros;
+mod ip_reputation;
+
+pub use find_retros::find_retros_vote;
+pub use ip_reputation::vpn_checker;
+
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 use serde_json::json;

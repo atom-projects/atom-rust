@@ -3,6 +3,7 @@ pub mod html;
 pub mod installation;
 pub mod locale;
 pub mod permissions;
+pub mod php;
 pub mod php_crypt;
 pub mod resource_collection;
 
