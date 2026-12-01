@@ -5,6 +5,7 @@ mod ip_reputation;
 
 pub use find_retros::find_retros_vote;
 pub use ip_reputation::vpn_checker;
+mod cross_origin;
 mod guest_only;
 
 use laravel::http::{Next, middleware};
@@ -15,6 +16,7 @@ use crate::models::{Ban, Settings, User};
 
 const DEFAULT_MAINTENANCE_RANK: u32 = 5;
 
+pub use cross_origin::legacy_cors;
 pub use guest_only::guest;
 
 #[middleware]
