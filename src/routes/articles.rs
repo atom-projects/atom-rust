@@ -1,5 +1,4 @@
 use laravel::auth::Authenticate;
-use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{article_comments, article_reactions, articles};
@@ -8,12 +7,7 @@ use crate::http::middleware::{check_ban, force_staff_two_factor, maintenance};
 pub fn routes(route: &mut Router) {
     route
         .prefix("/api/v1")
-        .middleware((
-            Throttle::per_minute(60).bucket("api"),
-            maintenance,
-            check_ban,
-            force_staff_two_factor,
-        ))
+        .middleware((maintenance, check_ban, force_staff_two_factor))
         .group(|route| {
             route.get("/articles", articles::index);
             route.get("/articles/{article:slug}", articles::show);

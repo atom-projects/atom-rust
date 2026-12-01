@@ -1,7 +1,7 @@
 use laravel::auth::Authenticate;
 use laravel::prelude::*;
 
-use crate::http::handlers::{account, bootstrap, sessions, two_factor_challenges};
+use crate::http::handlers::{account, bootstrap, fallback, sessions, two_factor_challenges};
 use crate::http::middleware::{check_ban, force_staff_two_factor, maintenance};
 use crate::routes;
 
@@ -28,4 +28,6 @@ pub fn routes(route: &mut Router) {
     routes::homes::routes(route);
     routes::support::routes(route);
     routes::tools::routes(route);
+
+    route.fallback(fallback::show);
 }

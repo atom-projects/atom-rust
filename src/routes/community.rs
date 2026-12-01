@@ -8,7 +8,6 @@ use crate::http::middleware::{check_ban, force_staff_two_factor, maintenance};
 pub fn routes(route: &mut Router) {
     route
         .prefix("/api/v1")
-        .middleware(Throttle::per_minute(60))
         .middleware(maintenance)
         .middleware(check_ban)
         .middleware(force_staff_two_factor)

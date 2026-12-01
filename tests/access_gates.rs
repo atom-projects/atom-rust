@@ -1,9 +1,10 @@
 use app::http::handlers::{account, ban, bootstrap, sessions, status};
-use app::models::{Ban, Setting, Settings, User};
+use app::models::{Ban, Role, Setting, Settings, User, UserRole};
 use app::support::permissions;
 use laravel::db::{self, col, values};
-use laravel::model::create;
+use laravel::model::{create, joined};
 use laravel::testing::prelude::*;
+use laravel::time::civil::DateTime;
 
 #[laravel::test]
 async fn players_without_a_ban_read_no_ban(app: Application) -> laravel::Result<()> {
@@ -354,6 +355,33 @@ async fn permissions_are_cached_until_they_are_forgotten(_app: Application) -> l
     assert!(!permissions::allows(&staff, "generate_logo").await?);
     assert!(!permissions::allows_in_housekeeping(&staff, "can_access_housekeeping").await?);
     assert!(!permissions::allows(&staff, "unknown_permission").await?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_expired_role_no_longer_gives_its_rank(_app: Application) -> laravel::Result<()> {
+    db::table("website_permissions")
+        .insert(values! { permission: "generate_logo", min_rank: "5" })
+        .await?;
+    let moderator = create!(Role::factory() { security_level: 5 }).await?;
+    let current = User::factory().create().await?;
+    let former = create!(User::factory() { rank: 5 }).await?;
+    moderator.users().attach(&current).await?;
+    moderator
+        .users()
+        .attach((
+            &former,
+            joined!(UserRole {
+                expires_at: "2020-01-01T00:00:00".parse::<DateTime>()?
+            }),
+        ))
+        .await?;
+
+    assert_eq!(current.current_rank().await?, 5);
+    assert!(permissions::allows(&current, "generate_logo").await?);
+    assert_eq!(former.current_rank().await?, 1);
+    assert!(!permissions::allows(&former, "generate_logo").await?);
 
     Ok(())
 }

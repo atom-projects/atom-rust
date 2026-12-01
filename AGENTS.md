@@ -52,5 +52,10 @@ This app replaces the public JSON API of the PHP project Atom CMS. The Nuxt them
 - JSON bodies use the `Data` wrapper from `src/support/mod.rs` where PHP returns `{"data": ...}`.
 - Read settings with `Settings::load()`. Check rank permissions with `support::permissions::allows`.
 - Values that PHP encrypted, or that PHP must read, go through `support::php_crypt`.
-- Passwords stay bcrypt hashes that PHP can verify.
+- Passwords are Argon2id hashes, as the PHP Plus driver stores them. Login also accepts older bcrypt and plain-text values and replaces them.
+- A player's rank is the highest security level among their roles that have not expired. Use `user.current_rank()` or `support::permissions::allows`. Never read the `users.rank` column. In tests, use `User::factory().ranked(n)`.
+- Settings and permissions are cached for one minute. A test that changes one after the first request must call `Settings::forget()` or `permissions::forget()`.
+- Emulator commands go through `services::rcon`. Tests use its fake, which is registered for every test.
+- Every `/api/v1` error gets the PHP `code` field from `http::middleware::api_error_codes`. A handler that returns its own `code` keeps it.
+- The 60 requests per minute limit for `/api/v1` lives in `http::middleware::api_throttle`. Do not add it again per route group.
 - Keep the number of test files small, because each one compiles to a large program: one file per resource, and put closely related sub-resources in the same file.

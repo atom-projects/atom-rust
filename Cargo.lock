@@ -220,6 +220,7 @@ dependencies = [
  "constant_time_eq 0.6.2",
  "getrandom 0.3.4",
  "hex",
+ "http-body-util",
  "image",
  "laravel-rust",
  "mimalloc",

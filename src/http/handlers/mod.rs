@@ -9,6 +9,7 @@ pub mod badges;
 pub mod ban;
 pub mod bootstrap;
 pub mod client_launches;
+pub mod fallback;
 pub mod help_center_categories;
 pub mod home_shop;
 pub mod homes;
