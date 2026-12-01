@@ -368,3 +368,42 @@ fn approval_url(links: &Value) -> Option<String> {
         (url.scheme() == "https" && (host == "paypal.com" || host.ends_with(".paypal.com"))).then(|| href.to_owned())
     })
 }
+
+pub struct Reconciliation {
+    pub inspected: usize,
+    pub failed: usize,
+}
+
+pub async fn reconcile_pending(limit: u64) -> laravel::Result<Reconciliation> {
+    let transactions = PaypalTransaction::query()
+        .filter(
+            PaypalTransaction::credited_at.is_null()
+                & PaypalTransaction::status
+                    .is_not_in([PaypalTransactionStatus::Cancelled, PaypalTransactionStatus::Review])
+                & PaypalTransaction::created_at.ge(laravel::now().minus(30.days()).timestamp()),
+        )
+        .order_by(PaypalTransaction::last_reconciled_at)
+        .order_by(PaypalTransaction::created_at)
+        .limit(limit)
+        .get()
+        .await?;
+    let mut failed = 0;
+
+    for transaction in &transactions {
+        if let Err(error) = reconcile(transaction).await {
+            failed += 1;
+
+            tracing::warn!(order_id = %transaction.transaction_id, %error, "PayPal order reconciliation failed.");
+        }
+
+        update!(PaypalTransaction::query().filter(PaypalTransaction::id.eq(transaction.id)) {
+            last_reconciled_at: laravel::now(),
+        })
+        .await?;
+    }
+
+    Ok(Reconciliation {
+        inspected: transactions.len(),
+        failed,
+    })
+}

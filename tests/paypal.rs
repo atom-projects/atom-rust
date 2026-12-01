@@ -573,6 +573,104 @@ async fn cancelling_marks_only_the_players_own_order(app: Application) -> larave
     Ok(())
 }
 
+#[laravel::test(app = paypal_app)]
+async fn reconciliation_captures_an_approved_order_the_buyer_never_returned_from(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-7").await?;
+    let _http = paypal()
+        .with(
+            "orders/ORDER-7/capture",
+            completed_order("ORDER-7", "CAPTURE-7", "10.00", "USD"),
+        )
+        .with("orders/ORDER-7", json!({ "id": "ORDER-7", "status": "APPROVED" }));
+
+    app.command("paypal:reconcile")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Inspected 1 pending PayPal order(s); 0 failed.");
+
+    let transaction = order("ORDER-7").await?;
+    assert_eq!(balance_of(&user).await?, 1000);
+    assert_eq!(transaction.capture_id.as_deref(), Some("CAPTURE-7"));
+    assert!(transaction.last_reconciled_at.is_some());
+
+    Ok(())
+}
+
+#[laravel::test(app = paypal_app)]
+async fn reconciliation_rotates_past_abandoned_orders(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    let mut oldest = pending_order(&user, "ORDER-ABANDONED-1").await?;
+    update!(oldest {
+        created_at: laravel::now().minus(1.minute()).timestamp()
+    })
+    .await?;
+    pending_order(&user, "ORDER-ABANDONED-2").await?;
+    let _http = paypal()
+        .with(
+            "orders/ORDER-ABANDONED-1",
+            json!({ "id": "ORDER-ABANDONED-1", "status": "CREATED" }),
+        )
+        .with(
+            "orders/ORDER-ABANDONED-2",
+            json!({ "id": "ORDER-ABANDONED-2", "status": "CREATED" }),
+        );
+
+    app.command("paypal:reconcile --limit=1").await.assert_successful();
+
+    assert!(order("ORDER-ABANDONED-1").await?.last_reconciled_at.is_some());
+    assert!(order("ORDER-ABANDONED-2").await?.last_reconciled_at.is_none());
+
+    app.command("paypal:reconcile --limit=1").await.assert_successful();
+
+    assert!(order("ORDER-ABANDONED-2").await?.last_reconciled_at.is_some());
+
+    Ok(())
+}
+
+#[laravel::test(app = paypal_app)]
+async fn reconciliation_marks_voided_orders_and_skips_settled_ones(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-VOIDED").await?;
+    let mut reviewed = pending_order(&user, "ORDER-REVIEW").await?;
+    update!(reviewed {
+        status: Some(PaypalTransactionStatus::Review)
+    })
+    .await?;
+    let http = paypal().with(
+        "orders/ORDER-VOIDED",
+        json!({ "id": "ORDER-VOIDED", "status": "VOIDED" }),
+    );
+
+    app.command("paypal:reconcile").await.assert_successful();
+
+    assert_eq!(
+        order("ORDER-VOIDED").await?.status,
+        Some(PaypalTransactionStatus::Voided)
+    );
+    http.assert_not_sent(|request| request.url().contains("ORDER-REVIEW"));
+
+    Ok(())
+}
+
+#[laravel::test(app = paypal_app)]
+async fn reconciliation_reports_failures_with_a_failing_exit_code(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-DOWN").await?;
+    let _http = client::fake().with(TOKEN_URL, client::failed_connection());
+
+    app.command("paypal:reconcile")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("Inspected 1 pending PayPal order(s); 1 failed.");
+
+    assert!(order("ORDER-DOWN").await?.last_reconciled_at.is_some());
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn an_unconfigured_paypal_never_creates_orders(app: Application) -> laravel::Result<()> {
     let user = player(0).await?;
