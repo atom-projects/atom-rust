@@ -3,6 +3,7 @@ use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 use laravel::time::civil::DateTime;
+use serde::Deserialize;
 use serde::Serialize;
 
 #[model]
@@ -65,7 +66,7 @@ impl User {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub struct PublicUser {
     pub id: i32,
     pub username: String,
