@@ -687,3 +687,393 @@ async fn an_unconfigured_paypal_never_creates_orders(app: Application) -> larave
 
     Ok(())
 }
+
+const WEBHOOK_URL: &str = "/api/paypal/webhook";
+const VERIFY_URL: &str = "api-m.sandbox.paypal.com/v1/notifications/verify-webhook-signature";
+
+fn webhook_app() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("PAYPAL_MODE", "sandbox"),
+            ("PAYPAL_SANDBOX_CLIENT_ID", "private-paypal-client"),
+            ("PAYPAL_SANDBOX_CLIENT_SECRET", "private-paypal-secret"),
+            ("PAYPAL_CURRENCY", "USD"),
+            ("PAYPAL_WEBHOOK_ID", "WEBHOOK-1"),
+            ("ATOM_FRONTEND_URL", "https://frontend.example.com"),
+        ])
+        .create()
+}
+
+fn verified_paypal(status: &str) -> client::HttpFake {
+    paypal().with(VERIFY_URL, json!({ "verification_status": status }))
+}
+
+fn capture_completed(event_id: &str, order_id: &str, capture_id: &str, value: &str) -> serde_json::Value {
+    json!({
+        "id": event_id,
+        "event_type": "PAYMENT.CAPTURE.COMPLETED",
+        "resource": {
+            "id": capture_id,
+            "status": "COMPLETED",
+            "amount": { "value": value, "currency_code": "USD" },
+            "supplementary_data": { "related_ids": { "order_id": order_id } },
+        },
+    })
+}
+
+fn order_approved(event_id: &str, order_id: &str) -> serde_json::Value {
+    json!({
+        "id": event_id,
+        "event_type": "CHECKOUT.ORDER.APPROVED",
+        "resource": { "id": order_id, "status": "APPROVED" },
+    })
+}
+
+fn webhook(app: &Application) -> laravel::testing::TestRequest {
+    app.post(WEBHOOK_URL)
+        .header("paypal-auth-algo", "SHA256withRSA")
+        .header(
+            "paypal-cert-url",
+            "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-1",
+        )
+        .header("paypal-transmission-id", "TRANSMISSION-1")
+        .header("paypal-transmission-sig", "SIGNATURE-1")
+        .header("paypal-transmission-time", "2026-12-01T10:00:00Z")
+}
+
+fn verifications(http: &client::HttpFake) -> usize {
+    http.sent()
+        .iter()
+        .filter(|request| request.url().ends_with("/v1/notifications/verify-webhook-signature"))
+        .count()
+}
+
+#[laravel::test(app = webhook_app)]
+async fn a_verified_capture_webhook_credits_the_order_without_a_return_visit(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-5").await?;
+    let http = verified_paypal("SUCCESS");
+    let event = capture_completed("EVENT-1", "ORDER-5", "CAPTURE-5", "10.00");
+
+    webhook(&app)
+        .json(event.clone())
+        .await
+        .assert_ok()
+        .assert_exact_json(json!([]));
+
+    http.assert_sent(|request| {
+        request.url().ends_with("/v1/notifications/verify-webhook-signature")
+            && request.has_header("authorization", "Bearer paypal-access-token")
+            && request.data()
+                == json!({
+                    "auth_algo": "SHA256withRSA",
+                    "cert_url": "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-1",
+                    "transmission_id": "TRANSMISSION-1",
+                    "transmission_sig": "SIGNATURE-1",
+                    "transmission_time": "2026-12-01T10:00:00Z",
+                    "webhook_id": "WEBHOOK-1",
+                    "webhook_event": event,
+                })
+    });
+    http.assert_not_sent(|request| request.url().ends_with("/capture"));
+    let transaction = order("ORDER-5").await?;
+    assert_eq!(balance_of(&user).await?, 1000);
+    assert_eq!(transaction.capture_id.as_deref(), Some("CAPTURE-5"));
+    assert_eq!(transaction.status, Some(PaypalTransactionStatus::Completed));
+
+    Ok(())
+}
+
+#[laravel::test(app = webhook_app)]
+async fn the_same_capture_webhook_delivered_twice_credits_once(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-TWICE").await?;
+    let http = verified_paypal("SUCCESS");
+
+    for _ in 0..2 {
+        webhook(&app)
+            .json(capture_completed(
+                "EVENT-TWICE",
+                "ORDER-TWICE",
+                "CAPTURE-TWICE",
+                "10.00",
+            ))
+            .await
+            .assert_ok();
+    }
+
+    assert_eq!(verifications(&http), 2);
+    assert_eq!(balance_of(&user).await?, 1000);
+    assert_eq!(order("ORDER-TWICE").await?.capture_id.as_deref(), Some("CAPTURE-TWICE"));
+
+    Ok(())
+}
+
+#[laravel::test(app = webhook_app)]
+async fn webhooks_after_a_completed_return_credit_nothing_more(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-RETURNED").await?;
+    let http = verified_paypal("SUCCESS").with(
+        "orders/ORDER-RETURNED/capture",
+        completed_order("ORDER-RETURNED", "CAPTURE-RETURNED", "10.00", "USD"),
+    );
+
+    app.get(return_url("ORDER-RETURNED")?)
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("https://frontend.example.com/shop?order=ORDER-RETURNED&payment_status=completed");
+    assert_eq!(balance_of(&user).await?, 1000);
+
+    webhook(&app)
+        .json(order_approved("EVENT-APPROVED", "ORDER-RETURNED"))
+        .await
+        .assert_ok();
+    webhook(&app)
+        .json(capture_completed(
+            "EVENT-CAPTURED",
+            "ORDER-RETURNED",
+            "CAPTURE-RETURNED",
+            "10.00",
+        ))
+        .await
+        .assert_ok();
+
+    let captures = http
+        .sent()
+        .iter()
+        .filter(|request| request.url().ends_with("/capture"))
+        .count();
+    assert_eq!(captures, 1);
+    assert_eq!(balance_of(&user).await?, 1000);
+    let transaction = order("ORDER-RETURNED").await?;
+    assert_eq!(transaction.capture_id.as_deref(), Some("CAPTURE-RETURNED"));
+    assert_eq!(transaction.status, Some(PaypalTransactionStatus::Completed));
+
+    Ok(())
+}
+
+#[laravel::test(app = webhook_app)]
+async fn a_verified_approval_webhook_captures_the_order(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-APPROVED").await?;
+    let http = verified_paypal("SUCCESS").with(
+        "orders/ORDER-APPROVED/capture",
+        completed_order("ORDER-APPROVED", "CAPTURE-APPROVED", "10.00", "USD"),
+    );
+
+    webhook(&app)
+        .json(order_approved("EVENT-3", "ORDER-APPROVED"))
+        .await
+        .assert_ok()
+        .assert_exact_json(json!([]));
+
+    http.assert_sent(|request| {
+        request.url().ends_with("/orders/ORDER-APPROVED/capture")
+            && request.header("paypal-request-id") == Some("atom-capture-ORDER-APPROVED")
+    });
+    assert_eq!(balance_of(&user).await?, 1000);
+    assert_eq!(
+        order("ORDER-APPROVED").await?.capture_id.as_deref(),
+        Some("CAPTURE-APPROVED")
+    );
+
+    Ok(())
+}
+
+#[laravel::test(app = webhook_app)]
+async fn an_invalid_webhook_signature_cannot_alter_a_balance(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-6").await?;
+    let http = verified_paypal("FAILURE");
+
+    webhook(&app)
+        .json(order_approved("EVENT-2", "ORDER-6"))
+        .await
+        .assert_status(400)
+        .assert_exact_json(json!({ "message": "Invalid webhook signature." }));
+    webhook(&app)
+        .json(capture_completed("EVENT-2", "ORDER-6", "CAPTURE-6", "10.00"))
+        .await
+        .assert_status(400);
+
+    http.assert_not_sent(|request| request.url().contains("/v2/checkout/orders"));
+    assert_eq!(balance_of(&user).await?, 0);
+    assert_eq!(order("ORDER-6").await?.capture_id, None);
+
+    Ok(())
+}
+
+#[laravel::test(app = webhook_app)]
+async fn a_webhook_without_transmission_headers_is_not_verified(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-HEADERLESS").await?;
+    let http = verified_paypal("SUCCESS");
+
+    app.post(WEBHOOK_URL)
+        .header("paypal-auth-algo", "SHA256withRSA")
+        .header("paypal-transmission-id", "TRANSMISSION-1")
+        .json(capture_completed("EVENT-4", "ORDER-HEADERLESS", "CAPTURE-4", "10.00"))
+        .await
+        .assert_status(400)
+        .assert_exact_json(json!({ "message": "Invalid webhook signature." }));
+
+    assert_eq!(verifications(&http), 0);
+    assert_eq!(balance_of(&user).await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = paypal_app)]
+async fn a_webhook_without_a_configured_webhook_id_is_refused(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-UNCONFIGURED").await?;
+    let http = verified_paypal("SUCCESS");
+
+    webhook(&app)
+        .json(capture_completed("EVENT-5", "ORDER-UNCONFIGURED", "CAPTURE-5", "10.00"))
+        .await
+        .assert_status(503)
+        .assert_exact_json(json!({ "message": "Webhook is not configured." }));
+
+    http.assert_nothing_sent();
+    assert_eq!(balance_of(&user).await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = webhook_app)]
+async fn a_webhook_is_refused_while_paypal_cannot_be_reached(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-OUTAGE").await?;
+    let http = client::fake().with(TOKEN_URL, client::failed_connection());
+
+    webhook(&app)
+        .json(capture_completed("EVENT-6", "ORDER-OUTAGE", "CAPTURE-6", "10.00"))
+        .await
+        .assert_status(503)
+        .assert_exact_json(json!({ "message": "Verification unavailable." }));
+
+    assert_eq!(verifications(&http), 0);
+    assert_eq!(balance_of(&user).await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = webhook_app)]
+async fn a_failed_verification_request_is_not_verified(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-VERIFY-DOWN").await?;
+    let _http = paypal().with(VERIFY_URL, client::response().status(500));
+
+    webhook(&app)
+        .json(capture_completed("EVENT-7", "ORDER-VERIFY-DOWN", "CAPTURE-7", "10.00"))
+        .await
+        .assert_status(400)
+        .assert_exact_json(json!({ "message": "Invalid webhook signature." }));
+
+    assert_eq!(balance_of(&user).await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test(app = webhook_app)]
+async fn a_verified_webhook_of_another_type_is_acknowledged_and_ignored(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-IGNORED").await?;
+    let http = verified_paypal("SUCCESS");
+
+    webhook(&app)
+        .json(json!({
+            "id": "EVENT-8",
+            "event_type": "PAYMENT.CAPTURE.REFUNDED",
+            "resource": { "id": "CAPTURE-8", "supplementary_data": { "related_ids": { "order_id": "ORDER-IGNORED" } } },
+        }))
+        .await
+        .assert_ok()
+        .assert_exact_json(json!([]));
+
+    assert_eq!(verifications(&http), 1);
+    http.assert_not_sent(|request| request.url().contains("/v2/checkout/orders"));
+    let transaction = order("ORDER-IGNORED").await?;
+    assert_eq!(balance_of(&user).await?, 0);
+    assert_eq!(transaction.status, Some(PaypalTransactionStatus::Created));
+
+    Ok(())
+}
+
+#[laravel::test(app = webhook_app)]
+async fn a_verified_webhook_for_an_unknown_order_changes_nothing(app: Application) -> laravel::Result<()> {
+    let http = verified_paypal("SUCCESS");
+
+    webhook(&app)
+        .json(order_approved("EVENT-9", "ORDER-UNKNOWN"))
+        .await
+        .assert_ok();
+    webhook(&app)
+        .json(capture_completed(
+            "EVENT-10",
+            "ORDER-UNKNOWN",
+            "CAPTURE-UNKNOWN",
+            "10.00",
+        ))
+        .await
+        .assert_ok();
+
+    http.assert_not_sent(|request| request.url().contains("/v2/checkout/orders"));
+    app.assert_database_count("website_paypal_transactions", 0).await;
+
+    Ok(())
+}
+
+#[laravel::test(app = webhook_app)]
+async fn a_verified_but_malformed_webhook_fails_processing(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-MALFORMED").await?;
+    let _http = verified_paypal("SUCCESS");
+
+    for event in [
+        json!({ "id": "EVENT-11" }),
+        json!({ "event_type": "PAYMENT.CAPTURE.COMPLETED", "resource": "ORDER-MALFORMED" }),
+        json!({ "event_type": 7, "resource": {} }),
+        capture_completed("EVENT-12", "ORDER-MALFORMED", "CAPTURE-12", "10.001"),
+    ] {
+        webhook(&app)
+            .json(event)
+            .await
+            .assert_status(503)
+            .assert_exact_json(json!({ "message": "Webhook processing failed." }));
+    }
+
+    webhook(&app)
+        .header("content-type", "text/plain")
+        .body("{not json")
+        .await
+        .assert_status(503)
+        .assert_exact_json(json!({ "message": "Webhook processing failed." }));
+
+    let transaction = order("ORDER-MALFORMED").await?;
+    assert_eq!(balance_of(&user).await?, 0);
+    assert_eq!(transaction.capture_id, None);
+    assert!(transaction.credited_at.is_none());
+
+    Ok(())
+}
+
+#[laravel::test(app = webhook_app)]
+async fn a_verified_capture_with_another_amount_is_held_for_review(app: Application) -> laravel::Result<()> {
+    let user = player(0).await?;
+    pending_order(&user, "ORDER-SHORT").await?;
+    let _http = verified_paypal("SUCCESS");
+
+    webhook(&app)
+        .json(capture_completed("EVENT-13", "ORDER-SHORT", "CAPTURE-SHORT", "9.99"))
+        .await
+        .assert_ok();
+
+    let transaction = order("ORDER-SHORT").await?;
+    assert_eq!(balance_of(&user).await?, 0);
+    assert_eq!(transaction.status, Some(PaypalTransactionStatus::Review));
+    assert!(transaction.credited_at.is_none());
+
+    Ok(())
+}

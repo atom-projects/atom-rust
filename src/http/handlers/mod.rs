@@ -21,6 +21,7 @@ pub mod paypal_cancellations;
 pub mod paypal_checkouts;
 pub mod paypal_orders;
 pub mod paypal_returns;
+pub mod paypal_webhooks;
 pub mod photos;
 pub mod rare_values;
 pub mod referral_claims;

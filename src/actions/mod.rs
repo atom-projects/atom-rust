@@ -4,6 +4,7 @@ pub mod homes;
 pub mod logos;
 pub mod passwords;
 pub mod paypal;
+pub mod paypal_webhooks;
 pub mod referrals;
 pub mod registration;
 pub mod shop;
