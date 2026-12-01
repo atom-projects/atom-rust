@@ -1,4 +1,5 @@
 mod api_idempotency_key;
+mod paypal_transaction;
 mod setting;
 mod shop_package;
 mod shop_purchase;
@@ -7,6 +8,7 @@ mod user;
 mod website_language;
 
 pub use api_idempotency_key::ApiIdempotencyKey;
+pub use paypal_transaction::{PaypalTransaction, PaypalTransactionFactory, PaypalTransactionStatus};
 pub use setting::{Setting, Settings};
 pub use shop_package::{
     ShopCategory, ShopCategoryFactory, ShopItem, ShopItemFactory, ShopItemType, ShopPackage, ShopPackageFactory,

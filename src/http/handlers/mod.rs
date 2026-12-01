@@ -1,5 +1,9 @@
 pub mod account;
 pub mod bootstrap;
+pub mod paypal_cancellations;
+pub mod paypal_checkouts;
+pub mod paypal_orders;
+pub mod paypal_returns;
 pub mod sessions;
 pub mod shop;
 pub mod shop_purchases;
