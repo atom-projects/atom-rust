@@ -9,6 +9,8 @@ pub mod leaderboards;
 pub mod online_users;
 pub mod photos;
 pub mod rules;
+pub mod home_shop;
+pub mod homes;
 pub mod sessions;
 pub mod staff;
 pub mod status;
