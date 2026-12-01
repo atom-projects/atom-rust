@@ -44,6 +44,8 @@ async fn set_setting(key: &str, value: &str) -> laravel::Result<()> {
         .upsert(values! { key: key, value: value, comment: "" }, ["key"], ["value"])
         .await?;
 
+    app::models::Settings::forget().await?;
+
     Ok(())
 }
 

@@ -22,6 +22,8 @@ async fn set_setting(key: &str, value: &str) -> laravel::Result<()> {
         .insert(values! { key: key, value: value, comment: "" })
         .await?;
 
+    app::models::Settings::forget().await?;
+
     Ok(())
 }
 
@@ -583,6 +585,7 @@ async fn the_webhook_job_skips_an_invalid_url_and_fails_on_errors(app: Applicati
         .filter(col("key").eq("discord_webhook_url"))
         .update(values! { value: WEBHOOK_URL })
         .await?;
+    app::models::Settings::forget().await?;
     app.job(job()).await.assert_failed();
 
     Ok(())

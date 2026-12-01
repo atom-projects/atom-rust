@@ -12,6 +12,8 @@ async fn set_setting(key: &str, value: &str) -> laravel::Result<()> {
         .upsert(values! { key: key, value: value, comment: "" }, ["key"], ["value"])
         .await?;
 
+    app::models::Settings::forget().await?;
+
     Ok(())
 }
 
@@ -464,6 +466,7 @@ async fn listed_ips_and_trusted_players_skip_the_lookup(app: Application) -> lar
     db::table("website_permissions")
         .insert(values! { permission: "bypass_vpn", min_rank: "5" })
         .await?;
+    app::support::permissions::forget().await?;
     let staff = User::factory().create().rank(5).await?;
     app.post(route!(client_launches::store)?)
         .acting_as(&staff)
