@@ -8,7 +8,7 @@ use crate::http::middleware::{force_staff_two_factor, maintenance};
 pub fn routes(route: &mut Router) {
     route
         .prefix("/api/v1/support")
-        .middleware((maintenance, force_staff_two_factor, Authenticate))
+        .middleware((Authenticate, maintenance, force_staff_two_factor))
         .group(|route| {
             route.get("/", help_center_categories::index);
             route.get("/tickets", tickets::index);

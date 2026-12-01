@@ -17,7 +17,7 @@ pub fn routes(route: &mut Router) {
         route.get("/bootstrap", bootstrap::show);
 
         route
-            .middleware((maintenance, check_ban, force_staff_two_factor, Authenticate))
+            .middleware((Authenticate, maintenance, check_ban, force_staff_two_factor))
             .group(|route| {
                 route.get("/me", account::show);
             });

@@ -10,7 +10,7 @@ use crate::http::middleware::{check_ban, force_staff_two_factor, maintenance};
 pub fn routes(route: &mut Router) {
     route
         .prefix("/api/v1")
-        .middleware((maintenance, check_ban, force_staff_two_factor, Authenticate))
+        .middleware((Authenticate, maintenance, check_ban, force_staff_two_factor))
         .group(|route| {
             route.get("/shop", shop::index);
             route

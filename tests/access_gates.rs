@@ -109,11 +109,12 @@ async fn expired_bans_are_not_shown(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
-async fn maintenance_blocks_guests_and_players(app: Application) -> laravel::Result<()> {
+async fn maintenance_blocks_guests_on_public_routes_and_players(app: Application) -> laravel::Result<()> {
     set_setting("maintenance_enabled", "1").await?;
     let player = User::factory().ranked(1).create().await?;
 
-    app.get(route!(account::show)?)
+    app.get(route!(status::show)?).await.assert_ok();
+    app.get(route!(app::http::handlers::articles::index)?)
         .json(json!({}))
         .await
         .assert_status(503)
@@ -213,7 +214,7 @@ async fn ip_bans_block_guests_before_login(app: Application) -> laravel::Result<
     let player = User::factory().create().await?;
     Ban::factory().ip("203.0.113.7").create().await?;
 
-    app.get(route!(account::show)?)
+    app.get(route!(app::http::handlers::articles::index)?)
         .json(json!({}))
         .with_ip([203, 0, 113, 7])
         .await
@@ -382,6 +383,30 @@ async fn an_expired_role_no_longer_gives_its_rank(_app: Application) -> laravel:
     assert!(permissions::allows(&current, "generate_logo").await?);
     assert_eq!(former.current_rank().await?, 1);
     assert!(!permissions::allows(&former, "generate_logo").await?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn guests_are_asked_to_log_in_before_any_other_check(app: Application) -> laravel::Result<()> {
+    set_setting("maintenance_enabled", "1").await?;
+    Ban::factory().ip("127.0.0.1").create().await?;
+
+    for path in [
+        "/api/v1/me",
+        "/api/v1/me/sessions",
+        "/api/v1/staff",
+        "/api/v1/shop",
+        "/api/v1/home-shop",
+        "/api/v1/support/tickets",
+        "/api/v1/badges",
+    ] {
+        app.get(path)
+            .json(json!({}))
+            .await
+            .assert_unauthorized()
+            .assert_json_path("code", "unauthenticated");
+    }
 
     Ok(())
 }

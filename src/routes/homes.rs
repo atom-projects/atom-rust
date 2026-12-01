@@ -14,22 +14,25 @@ pub fn routes(route: &mut Router) {
             route
                 .get("/homes/{user:username}/widgets/{user_home_item}", homes::widgets::show)
                 .scope_bindings();
+        });
 
-            route.middleware(Authenticate).group(|route| {
-                route.get("/home-shop", home_shop::show);
-                route.get("/homes/{user:username}/inventory", homes::inventory::index);
-                route
-                    .put("/homes/{user:username}", homes::update)
-                    .middleware(Throttle::per_minute(10));
-                route
-                    .post("/homes/{user:username}/purchases", homes::purchases::store)
-                    .middleware(Throttle::per_minute(30));
-                route
-                    .post("/homes/{user:username}/messages", homes::messages::store)
-                    .middleware(Throttle::per_minute(10));
-                route
-                    .post("/homes/{user:username}/ratings", homes::ratings::store)
-                    .middleware(Throttle::per_minute(10));
-            });
+    route
+        .prefix("/api/v1")
+        .middleware((Authenticate, maintenance, check_ban, force_staff_two_factor))
+        .group(|route| {
+            route.get("/home-shop", home_shop::show);
+            route.get("/homes/{user:username}/inventory", homes::inventory::index);
+            route
+                .put("/homes/{user:username}", homes::update)
+                .middleware(Throttle::per_minute(10));
+            route
+                .post("/homes/{user:username}/purchases", homes::purchases::store)
+                .middleware(Throttle::per_minute(30));
+            route
+                .post("/homes/{user:username}/messages", homes::messages::store)
+                .middleware(Throttle::per_minute(10));
+            route
+                .post("/homes/{user:username}/ratings", homes::ratings::store)
+                .middleware(Throttle::per_minute(10));
         });
 }

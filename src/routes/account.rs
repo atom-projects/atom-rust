@@ -19,7 +19,7 @@ pub fn routes(route: &mut Router) {
 
     route
         .prefix("/api/v1/me")
-        .middleware((maintenance, check_ban, force_staff_two_factor, Authenticate))
+        .middleware((Authenticate, maintenance, check_ban, force_staff_two_factor))
         .group(|route| {
             route.put("/account", account::update);
             route.put("/password", account_passwords::update);
@@ -31,7 +31,7 @@ pub fn routes(route: &mut Router) {
 
     route
         .prefix("/api/v1")
-        .middleware((maintenance, check_ban, Authenticate))
+        .middleware((Authenticate, maintenance, check_ban))
         .group(|route| {
             route.get("/me/two-factor", two_factor_authentication::show);
         });
@@ -52,7 +52,7 @@ pub fn routes(route: &mut Router) {
 
     route
         .prefix("/user")
-        .middleware((maintenance, check_ban, Authenticate))
+        .middleware((Authenticate, maintenance, check_ban))
         .group(|route| {
             route.post("/confirm-password", password_confirmations::store);
             route.get("/confirmed-password-status", password_confirmations::show);
