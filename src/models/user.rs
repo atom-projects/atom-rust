@@ -64,7 +64,10 @@ impl User {
     }
 
     pub async fn current_rank(&self) -> laravel::Result<u32> {
-        let user_id = self.id;
+        Self::rank_of(self.id).await
+    }
+
+    pub async fn rank_of(user_id: i32) -> laravel::Result<u32> {
         let level = db::query!(
             "SELECT MAX(roles.security_level) FROM user_roles \
              INNER JOIN roles ON roles.id = user_roles.role_id \

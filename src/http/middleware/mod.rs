@@ -5,6 +5,7 @@ mod guest_only;
 mod ip_reputation;
 
 use crate::models::{Ban, Settings, User};
+use crate::support::permissions;
 pub use find_retros::find_retros_vote;
 pub use ip_reputation::vpn_checker;
 use laravel::auth::Auth;
@@ -88,7 +89,7 @@ async fn can_bypass_maintenance(auth: &Auth<User>, settings: &Settings) -> larav
         .unwrap_or(DEFAULT_MAINTENANCE_RANK);
 
     match auth.user().await? {
-        Some(user) => Ok(user.current_rank().await? >= min_rank),
+        Some(user) => Ok(permissions::rank(&user).await? >= min_rank),
         None => Ok(false),
     }
 }
