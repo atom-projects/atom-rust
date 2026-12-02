@@ -1,10 +1,11 @@
+use std::io::Cursor;
 use std::path::Path;
 
 use base64::Engine;
 use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use image::codecs::gif::GifEncoder;
-use image::{Frame, ImageFormat};
+use image::{Frame, ImageFormat, ImageReader, Limits};
 use laravel::db::{self, col};
 use laravel::errors::Status;
 use laravel::model::create;
@@ -15,6 +16,8 @@ use crate::support::php;
 const WIDTH: u16 = 40;
 const HEIGHT: u16 = 40;
 const MAX_BYTES: usize = 40_960;
+/// A 40x40 RGBA badge needs 6,400 bytes, so this leaves room for the decoder but stops a frame that claims to be larger.
+const MAX_DECODED_BYTES: u64 = 1024 * 1024;
 
 const BASE64: GeneralPurpose = GeneralPurpose::new(
     &alphabet::STANDARD,
@@ -34,6 +37,9 @@ pub enum BadgePurchaseError {
     #[error("Failed to save badge file.")]
     #[status(500)]
     SaveFailed,
+    #[error("You must be offline to buy a badge.")]
+    #[status(400)]
+    Online,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -65,6 +71,11 @@ pub fn inspect(badge_data: &str) -> Result<(), BadgeImageProblem> {
 
 /// Re-encodes and stores the badge, then charges for it and records it in one transaction.
 pub async fn create(user: &User, badge_data: &str, name: &str, description: &str) -> laravel::Result<DrawnBadge> {
+    // Plus writes its own copy of the balance back when the player leaves the hotel, which would undo the charge.
+    if user.online.unwrap_or_default() {
+        return Err(BadgePurchaseError::Online.into());
+    }
+
     let settings = Settings::load().await?;
     let path = store_image(&settings, user, decode(badge_data)).await?;
 
@@ -134,7 +145,11 @@ async fn store_image(settings: &Settings, user: &User, bytes: Option<Vec<u8>>) -
         return Err(BadgePurchaseError::PathNotConfigured.into());
     };
 
-    let gif = normalize(&bytes).ok_or(BadgePurchaseError::SaveFailed)?;
+    let gif = laravel::task::spawn_blocking(move || normalize(&bytes))
+        .await
+        .ok()
+        .flatten()
+        .ok_or(BadgePurchaseError::SaveFailed)?;
     let path = format!(
         "{}/{}_{}.gif",
         directory.trim_end_matches('/'),
@@ -163,7 +178,14 @@ async fn is_writable_directory(directory: &str) -> bool {
 
 /// Keeps only the first frame's pixels, so nothing else from the upload reaches the badge folder.
 fn normalize(bytes: &[u8]) -> Option<Vec<u8>> {
-    let image = image::load_from_memory_with_format(bytes, ImageFormat::Gif).ok()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(WIDTH.into());
+    limits.max_image_height = Some(HEIGHT.into());
+    limits.max_alloc = Some(MAX_DECODED_BYTES);
+
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), ImageFormat::Gif);
+    reader.limits(limits);
+    let image = reader.decode().ok()?;
     let mut gif = Vec::new();
 
     GifEncoder::new(&mut gif)
