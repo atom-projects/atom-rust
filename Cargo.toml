@@ -33,6 +33,12 @@ tracing = "0.1"
 url = "2"
 http-body-util = "0.1"
 
+# One optimization unit across all crates gives a smaller, faster server. The build takes longer.
+# Keep panics unwinding: the framework turns a panic in a request into an error response.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
 # sqlx-mysql 0.9.1 builds an error message for every date column of every row and for every packet,
 # even when nothing fails. Remove this patch once a release builds them only on error.
 [patch.crates-io]
