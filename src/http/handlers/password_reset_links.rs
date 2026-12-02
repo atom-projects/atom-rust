@@ -18,7 +18,7 @@ pub struct ResetLinkRequest {
 
 /// Answers the same whether or not the mail belongs to a player, so nobody can probe for accounts.
 pub async fn store(config: Section<Account>, Valid(form): Valid<ResetLinkRequest>) -> laravel::Result<Json<Value>> {
-    if User::query().filter(User::mail.eq(&form.mail)).exists().await? {
+    if User::query().filter(User::mail.eq(&form.mail)).exists().await? && !recently_sent(&form.mail).await? {
         let token = str::uuid().to_string();
 
         db::table("website_password_resets")
@@ -38,4 +38,14 @@ pub async fn store(config: Section<Account>, Valid(form): Valid<ResetLinkRequest
     }
 
     Ok(Json(json!({ "message": "We have e-mailed your password reset link!" })))
+}
+
+/// One link a minute per address, as PHP's password broker throttle allows, so nobody can flood a mailbox.
+async fn recently_sent(mail: &str) -> laravel::Result<bool> {
+    let since = laravel::now().minus(1.minutes()).timestamp();
+
+    db::table("website_password_resets")
+        .filter(col("email").eq(mail) & col("created_at").gt(since))
+        .exists()
+        .await
 }

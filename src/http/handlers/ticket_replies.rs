@@ -1,10 +1,14 @@
 use laravel::http::{Created, NoContent};
 use laravel::model::create;
 use laravel::prelude::*;
+use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::models::{Ticket, TicketPolicy, TicketReply, TicketReplyPolicy, User};
 use crate::support::Data;
+
+/// A ticket page loads every reply, so the number of replies stays small.
+const MAX_REPLIES: u64 = 100;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -25,6 +29,14 @@ pub async fn store(
     Valid(form): Valid<ReplyForm>,
 ) -> laravel::Result<Created<Data<StoredReply>>> {
     user.authorize(TicketPolicy::reply, &ticket).await?;
+
+    let replies = TicketReply::query()
+        .filter(TicketReply::ticket_id.eq(ticket.id))
+        .count()
+        .await?;
+    if replies >= MAX_REPLIES {
+        invalid!(content => "This ticket has reached the maximum number of replies.");
+    }
 
     let reply = create!(TicketReply {
         ticket: &ticket,
