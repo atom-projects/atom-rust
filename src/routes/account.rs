@@ -54,7 +54,9 @@ pub fn routes(route: &mut Router) {
         .prefix("/user")
         .middleware((Authenticate, maintenance, check_ban))
         .group(|route| {
-            route.post("/confirm-password", password_confirmations::store);
+            route
+                .post("/confirm-password", password_confirmations::store)
+                .middleware(Throttle::per_minute(5).bucket("confirm-password"));
             route.get("/confirmed-password-status", password_confirmations::show);
         });
 }

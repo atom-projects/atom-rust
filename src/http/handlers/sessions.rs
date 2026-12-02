@@ -27,11 +27,17 @@ pub struct LoggedIn {
 
 pub async fn store(auth: Auth<User>, session: Session, login: ValidRequest<Login>) -> laravel::Result<Json<LoggedIn>> {
     let limit = Limit::per_minute(5);
-    let key = format!("login:{}|{}", login.username.to_lowercase(), login.request().ip());
+    let ip = login.request().ip();
+    let named = User::first_where(User::username.eq(&login.username)).await?;
+    // The username column ignores accents and case, so the limit follows the account and not the spelling.
+    let key = match &named {
+        Some(user) => format!("login:user:{}|{ip}", user.id),
+        None => format!("login:name:{}|{ip}", login.username.to_lowercase()),
+    };
 
     rate_limit::check(&key, limit).await??;
 
-    let Some(user) = passwords::attempt(&login.username, &login.password).await? else {
+    let Some(user) = passwords::attempt(named, &login.password).await? else {
         rate_limit::hit(&key, limit).await?;
 
         invalid!(username => "These credentials do not match our records.");
