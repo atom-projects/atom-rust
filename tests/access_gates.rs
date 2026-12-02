@@ -433,3 +433,38 @@ async fn set_setting(key: &str, value: &str) -> laravel::Result<()> {
 
     Settings::forget().await
 }
+
+#[laravel::test(app = behind_a_proxy)]
+async fn trusted_proxies_pass_on_the_address_of_the_visitor(app: Application) -> laravel::Result<()> {
+    Ban::factory().ip("203.0.113.7").create().await?;
+
+    app.get(route!(app::http::handlers::articles::index)?)
+        .json(json!({}))
+        .with_ip([10, 0, 0, 5])
+        .header("x-forwarded-for", "203.0.113.7")
+        .await
+        .assert_forbidden()
+        .assert_json_path("code", "account_banned");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn unknown_proxies_cannot_name_another_address(app: Application) -> laravel::Result<()> {
+    Ban::factory().ip("203.0.113.7").create().await?;
+
+    app.get(route!(app::http::handlers::articles::index)?)
+        .json(json!({}))
+        .with_ip([10, 0, 0, 5])
+        .header("x-forwarded-for", "203.0.113.7")
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+fn behind_a_proxy() -> Application {
+    app::testing::configure()
+        .with_env("TRUSTED_PROXIES", "10.0.0.0/8, 127.0.0.1")
+        .create()
+}

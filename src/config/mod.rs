@@ -7,5 +7,6 @@ pub mod frontend;
 pub mod hotel;
 pub mod logos;
 pub mod paypal;
+pub mod proxies;
 pub mod rcon;
 pub mod services;
