@@ -23,6 +23,14 @@ laravel dev
 
 Set `DATABASE_URL` in `.env` to your Plus database first.
 
+## Production
+
+Change these values in `.env` before the site goes public:
+
+- `APP_ENV=production` and `APP_DEBUG=false`. With debug on, error pages show file names and line numbers.
+- `TRUSTED_PROXIES`: the addresses of your reverse proxy, such as `127.0.0.1` for nginx on the same server. Without it, every visitor gets the proxy's address. Login limits, IP bans and the accounts-per-IP limit then apply to all visitors at once.
+- `APP_URL` with `https://`. The browser then sends the session cookie over HTTPS only.
+
 ## Test
 
 ```sh
