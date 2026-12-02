@@ -33,6 +33,11 @@ tracing = "0.1"
 url = "2"
 http-body-util = "0.1"
 
+# sqlx-mysql 0.9.1 builds an error message for every date column of every row and for every packet,
+# even when nothing fails. Remove this patch once a release builds them only on error.
+[patch.crates-io]
+sqlx-mysql = { path = "vendor/sqlx-mysql" }
+
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]
 debug = "line-tables-only"
