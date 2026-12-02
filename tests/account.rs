@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use app::actions::{passwords, two_factor};
 use app::http::handlers::{
     account, account_passwords, account_sessions, password_confirmations, referral_claims, sessions,
@@ -88,6 +91,29 @@ async fn is_new_hash_of(stored: &str, password: &str) -> bool {
 
 async fn fresh(player: &User) -> laravel::Result<User> {
     User::find_or_fail(player.id).await
+}
+
+fn count_queries() -> Arc<AtomicUsize> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&count);
+    db::listen(move |_| {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+
+    count
+}
+
+#[laravel::test]
+async fn the_account_page_reads_each_value_once(app: Application) -> laravel::Result<()> {
+    let player = User::factory().ranked(1_u32).create().await?;
+    app.get(route!(account::show)?).acting_as(&player).await.assert_ok();
+
+    let queries = count_queries();
+    app.get(route!(account::show)?).acting_as(&player).await.assert_ok();
+
+    assert_eq!(queries.load(Ordering::SeqCst), 3);
+
+    Ok(())
 }
 
 #[laravel::test]

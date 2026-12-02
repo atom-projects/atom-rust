@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use app::http::handlers::{article_comments, article_reactions, articles};
 use app::models::{Article, ArticleComment, ArticleReaction, FilteredWord, Tag, User};
 use laravel::db::{self, values};
@@ -312,6 +315,49 @@ async fn comment_delete_rights_follow_the_viewer(app: Application) -> laravel::R
         .acting_as(&moderator)
         .await
         .assert_json_path("data.0.can_delete", true);
+
+    Ok(())
+}
+
+fn count_queries() -> Arc<AtomicUsize> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&count);
+    db::listen(move |_| {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+
+    count
+}
+
+#[laravel::test]
+async fn a_comment_page_costs_the_same_for_one_or_twenty_comments(app: Application) -> laravel::Result<()> {
+    grant("delete_article_comments", "3").await?;
+    let viewer = User::factory().ranked(1_u32).create().await?;
+    let article = Article::factory().create().await?;
+    ArticleComment::factory()
+        .for_(ArticleComment::article, &article)
+        .create()
+        .await?;
+    let url = route!(article_comments::index, &article)?;
+    app.get(&url).acting_as(&viewer).await.assert_ok();
+
+    let queries = count_queries();
+    app.get(&url).acting_as(&viewer).await.assert_ok();
+    let one_comment = queries.load(Ordering::SeqCst);
+
+    ArticleComment::factory()
+        .count(19)
+        .for_(ArticleComment::article, &article)
+        .create()
+        .await?;
+    queries.store(0, Ordering::SeqCst);
+    app.get(&url)
+        .acting_as(&viewer)
+        .await
+        .assert_ok()
+        .assert_json_count_at("data", 20);
+
+    assert_eq!(queries.load(Ordering::SeqCst), one_comment);
 
     Ok(())
 }
