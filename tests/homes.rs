@@ -176,7 +176,7 @@ async fn the_rooms_widget_lists_the_owners_rooms(app: Application) -> laravel::R
     let item = widget(&owner, "My Rooms").await?;
     db::table("navigator_categories").insert(values! { id: 0 }).await?;
     db::table("room_models")
-        .insert(values! { id: "model_a", door_x: 0, door_y: 0, door_z: 0.0, heightmap: "0", public_items: "" })
+        .insert(values! { id: "model_a", door_x: 0, door_y: 0, door_z: 0.0, heightmap: "0" })
         .await?;
     db::table("rooms")
         .insert(values! {

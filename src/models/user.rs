@@ -39,7 +39,6 @@ pub struct User {
     #[default]
     pub online: Option<bool>,
     #[default]
-    pub vip: Option<bool>,
     #[serde(skip)]
     #[default]
     pub ip_last: Option<String>,

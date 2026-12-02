@@ -17,7 +17,12 @@ CREATE TABLE `achievements` (
   `reward_points` int(11) NOT NULL DEFAULT 5,
   `progress_needed` int(11) NOT NULL DEFAULT 1,
   `game_id` int(11) NOT NULL DEFAULT 0,
-  PRIMARY KEY (`id`)
+  `official_id` int(11) DEFAULT NULL,
+  `state` tinyint(4) NOT NULL DEFAULT 1,
+  `visible` tinyint(1) NOT NULL DEFAULT 1,
+  `badge_code` varchar(64) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `group_level` (`group_name`,`level`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `acl_audit_log`;
@@ -118,7 +123,7 @@ CREATE TABLE `bots` (
   `look` text NOT NULL,
   `x` int(11) NOT NULL DEFAULT 0,
   `y` int(11) NOT NULL DEFAULT 0,
-  `z` int(11) NOT NULL DEFAULT 0,
+  `z` double NOT NULL DEFAULT 0,
   `rotation` int(11) NOT NULL DEFAULT 0,
   `walk_mode` enum('stand','freeroam','specified_range') NOT NULL DEFAULT 'freeroam',
   `gender` varchar(5) NOT NULL DEFAULT 'M',
@@ -134,6 +139,19 @@ CREATE TABLE `bots` (
   KEY `fk_bots_room_ref` (`room_ref`),
   CONSTRAINT `fk_bots_room_ref` FOREIGN KEY (`room_ref`) REFERENCES `rooms` (`id`),
   CONSTRAINT `fk_bots_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `bots_monsterplants`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `bots_monsterplants` (
+  `pet_id` int(10) unsigned NOT NULL,
+  `rarity` int(11) NOT NULL DEFAULT 0,
+  `growth_started_at` datetime(6) NOT NULL,
+  `wellbeing_until` datetime(6) NOT NULL,
+  `can_breed` tinyint(1) NOT NULL DEFAULT 1,
+  `breeding_permission` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`pet_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `bots_pet_commands`;
@@ -171,6 +189,7 @@ CREATE TABLE `bots_petdata` (
   `hairdye` int(11) DEFAULT 1,
   `pethair` int(11) DEFAULT -1,
   `anyone_ride` int(11) DEFAULT 0,
+  `allow_breeding` tinyint(1) NOT NULL DEFAULT 0,
   `gnome_clothing` varchar(85) DEFAULT '-1',
   PRIMARY KEY (`id`),
   CONSTRAINT `fk_bots_petdata_id` FOREIGN KEY (`id`) REFERENCES `bots` (`id`) ON DELETE CASCADE
@@ -415,6 +434,7 @@ CREATE TABLE `catalog_marketplace_offers` (
   `furni_id` int(10) unsigned NOT NULL,
   `limited_number` int(11) NOT NULL DEFAULT 0,
   `limited_stack` int(11) NOT NULL DEFAULT 0,
+  `group_id` int(10) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (`offer_id`),
   KEY `user_state` (`user_id`,`state`),
   KEY `state_listed` (`state`,`listed_at`),
@@ -441,7 +461,7 @@ DROP TABLE IF EXISTS `catalog_offer_products`;
 CREATE TABLE `catalog_offer_products` (
   `offer_id` int(11) NOT NULL,
   `position` tinyint(3) unsigned NOT NULL,
-  `product_type` enum('furni','effect','badge','bot','pet','habbicon') NOT NULL,
+  `product_type` enum('furni','effect','badge','bot','pet','habbicon','builders_club','builders_club_addon') NOT NULL,
   `furniture_id` int(10) unsigned DEFAULT NULL,
   `effect_id` int(11) DEFAULT NULL,
   `badge_code` varchar(35) DEFAULT NULL,
@@ -452,9 +472,9 @@ CREATE TABLE `catalog_offer_products` (
   `extra_param` varchar(1024) NOT NULL DEFAULT '',
   PRIMARY KEY (`offer_id`,`position`),
   KEY `furniture_id` (`furniture_id`),
-  KEY `fk_catalog_offer_products_badge` (`badge_code`),
   KEY `fk_catalog_offer_products_bot` (`bot_preset_id`),
   KEY `fk_catalog_offer_products_habbicon` (`habbicon_id`),
+  KEY `fk_catalog_offer_products_badge` (`badge_code`),
   CONSTRAINT `fk_catalog_offer_products_badge` FOREIGN KEY (`badge_code`) REFERENCES `badge_definitions` (`code`) ON DELETE NO ACTION ON UPDATE NO ACTION,
   CONSTRAINT `fk_catalog_offer_products_bot` FOREIGN KEY (`bot_preset_id`) REFERENCES `catalog_bot_presets` (`id`),
   CONSTRAINT `fk_catalog_offer_products_furniture` FOREIGN KEY (`furniture_id`) REFERENCES `furniture` (`id`),
@@ -529,11 +549,12 @@ CREATE TABLE `catalog_pages` (
   `position` int(11) NOT NULL DEFAULT 0,
   `link` varchar(128) DEFAULT NULL,
   `layout` varchar(64) NOT NULL DEFAULT 'default_3x3',
+  `catalog_mode` enum('NORMAL','BUILDERS_CLUB') NOT NULL DEFAULT 'NORMAL',
   `visible` tinyint(1) NOT NULL DEFAULT 1,
   `enabled` tinyint(1) NOT NULL DEFAULT 1,
   `required_club_level` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `link` (`link`),
+  UNIQUE KEY `mode_link` (`catalog_mode`,`link`),
   KEY `tree` (`parent_id`,`position`,`id`),
   KEY `fk_catalog_pages_permission` (`required_permission`),
   CONSTRAINT `fk_catalog_pages_parent` FOREIGN KEY (`parent_id`) REFERENCES `catalog_pages` (`id`),
@@ -698,6 +719,122 @@ CREATE TABLE `club_paydays` (
   CONSTRAINT `fk_club_paydays_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `collectible_collections`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `collectible_collections` (
+  `id` varchar(64) NOT NULL,
+  `name` varchar(100) NOT NULL,
+  `boost_score` int(11) NOT NULL DEFAULT 0,
+  `bonus_product_code` varchar(64) DEFAULT NULL,
+  `reward_product_code` varchar(64) DEFAULT NULL,
+  `released_at` datetime DEFAULT NULL,
+  `snapshot_at` datetime DEFAULT NULL,
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `collectible_levels`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `collectible_levels` (
+  `level` int(11) NOT NULL,
+  `min_score` int(11) NOT NULL,
+  PRIMARY KEY (`level`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `collectible_mintable_items`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `collectible_mintable_items` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `item_type` enum('s','i') NOT NULL,
+  `sprite_id` int(11) NOT NULL,
+  `product_code` varchar(64) NOT NULL,
+  `emerald_price` int(11) NOT NULL,
+  `starts_at` datetime DEFAULT NULL,
+  `ends_at` datetime DEFAULT NULL,
+  `region_locked` tinyint(1) NOT NULL DEFAULT 0,
+  `limited_edition` tinyint(1) NOT NULL DEFAULT 0,
+  `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `collectible_mintable_items_sprite` (`item_type`,`sprite_id`),
+  KEY `collectible_mintable_items_product_fk` (`product_code`),
+  CONSTRAINT `collectible_mintable_items_product_fk` FOREIGN KEY (`product_code`) REFERENCES `collectible_products` (`product_code`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `collectible_products`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `collectible_products` (
+  `product_code` varchar(64) NOT NULL,
+  `collection_id` varchar(64) DEFAULT NULL,
+  `product_type` smallint(6) NOT NULL,
+  `item_type_id` varchar(64) NOT NULL,
+  `score` int(11) NOT NULL DEFAULT 0,
+  `rarity` varchar(32) NOT NULL DEFAULT '',
+  `pet_figure` varchar(255) NOT NULL DEFAULT '',
+  `figure_set_ids` varchar(255) NOT NULL DEFAULT '',
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`product_code`),
+  KEY `collectible_products_collection` (`collection_id`),
+  CONSTRAINT `collectible_products_collection_fk` FOREIGN KEY (`collection_id`) REFERENCES `collectible_collections` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `collectible_reward_claims`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `collectible_reward_claims` (
+  `claim_id` varchar(64) NOT NULL,
+  `product_code` varchar(64) NOT NULL,
+  `set_id` varchar(64) NOT NULL,
+  `set_name` varchar(100) NOT NULL,
+  `min_level` int(11) NOT NULL DEFAULT 1,
+  `claim_limit` int(11) NOT NULL DEFAULT 1,
+  `valid_from` datetime NOT NULL,
+  `valid_to` datetime NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`claim_id`),
+  KEY `collectible_reward_claims_product_fk` (`product_code`),
+  CONSTRAINT `collectible_reward_claims_product_fk` FOREIGN KEY (`product_code`) REFERENCES `collectible_products` (`product_code`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `collectible_shop_offers`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `collectible_shop_offers` (
+  `product_code` varchar(64) NOT NULL,
+  `emerald_price` int(11) NOT NULL,
+  `min_level` int(11) NOT NULL DEFAULT 0,
+  `is_featured` tinyint(1) NOT NULL DEFAULT 0,
+  `is_limited` tinyint(1) NOT NULL DEFAULT 0,
+  `mint_limit` int(11) NOT NULL DEFAULT -1,
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`product_code`),
+  CONSTRAINT `collectible_shop_offers_product_fk` FOREIGN KEY (`product_code`) REFERENCES `collectible_products` (`product_code`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `collectible_wallets`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `collectible_wallets` (
+  `address` varchar(42) NOT NULL,
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `is_collector` tinyint(1) NOT NULL DEFAULT 0,
+  `collector_user_id` int(11) GENERATED ALWAYS AS (if(`is_collector` = 1,`user_id`,NULL)) STORED,
+  `highest_score` int(11) NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`address`),
+  UNIQUE KEY `collectible_wallets_id` (`id`),
+  UNIQUE KEY `collectible_wallets_one_collector` (`collector_user_id`),
+  KEY `collectible_wallets_user` (`user_id`),
+  CONSTRAINT `collectible_wallets_user_fk` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `crafting_altars_recipes`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -705,7 +842,7 @@ CREATE TABLE `crafting_altars_recipes` (
   `altar_item_id` int(10) unsigned NOT NULL,
   `recipe_id` int(11) NOT NULL,
   PRIMARY KEY (`altar_item_id`,`recipe_id`),
-  KEY `recipe_id` (`recipe_id`),
+  KEY `fk_crafting_altars_recipes_recipe_id` (`recipe_id`),
   CONSTRAINT `fk_crafting_altars_recipes_altar_item_id` FOREIGN KEY (`altar_item_id`) REFERENCES `furniture` (`id`),
   CONSTRAINT `fk_crafting_altars_recipes_recipe_id` FOREIGN KEY (`recipe_id`) REFERENCES `crafting_recipes` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -736,11 +873,47 @@ CREATE TABLE `crafting_recipes_ingredients` (
   `recipe_id` int(11) NOT NULL,
   `item_id` int(10) unsigned NOT NULL,
   `amount` int(11) NOT NULL,
+  `position` tinyint(3) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (`recipe_id`,`item_id`),
   KEY `fk_crafting_recipes_ingredients_item_id` (`item_id`),
   CONSTRAINT `fk_crafting_recipes_ingredients_item_id` FOREIGN KEY (`item_id`) REFERENCES `furniture` (`id`),
   CONSTRAINT `fk_crafting_recipes_ingredients_recipe_id` FOREIGN KEY (`recipe_id`) REFERENCES `crafting_recipes` (`id`) ON DELETE CASCADE,
   CONSTRAINT `CONSTRAINT_1` CHECK (`amount` between 1 and 50)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `daily_task_rewards`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `daily_task_rewards` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `task_id` int(11) NOT NULL,
+  `product_item_type_id` smallint(6) NOT NULL DEFAULT 8,
+  `reward_type_id` varchar(64) NOT NULL,
+  `extra_params` varchar(255) NOT NULL DEFAULT '',
+  `amount` int(11) NOT NULL DEFAULT 1,
+  `sort_order` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `task_id` (`task_id`),
+  CONSTRAINT `fk_daily_task_rewards_task_id` FOREIGN KEY (`task_id`) REFERENCES `daily_tasks` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `daily_tasks`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `daily_tasks` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `code` varchar(64) NOT NULL,
+  `action_type` varchar(64) NOT NULL,
+  `parameters` varchar(512) NOT NULL DEFAULT '',
+  `quest_type_code` varchar(64) NOT NULL DEFAULT '',
+  `required_repeats` int(11) NOT NULL DEFAULT 1,
+  `image_version` varchar(32) NOT NULL DEFAULT '',
+  `catalog_name` varchar(100) NOT NULL DEFAULT '',
+  `bonus` tinyint(1) NOT NULL DEFAULT 0,
+  `weight` int(11) NOT NULL DEFAULT 1,
+  `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `code` (`code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `failed_jobs`;
@@ -756,27 +929,6 @@ CREATE TABLE `failed_jobs` (
   `failed_at` timestamp NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `failed_jobs_uuid_unique` (`uuid`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-DROP TABLE IF EXISTS `furni_editor_log`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `furni_editor_log` (
-  `id` int(11) NOT NULL AUTO_INCREMENT,
-  `user_id` int(11) NOT NULL,
-  `username` varchar(50) NOT NULL,
-  `action` enum('update','delete','furnidata_update','furnidata_revert') NOT NULL,
-  `item_id` int(10) unsigned NOT NULL,
-  `classname` varchar(70) NOT NULL DEFAULT '',
-  `entry_id` int(11) DEFAULT NULL,
-  `entry_section` enum('roomitemtypes','wallitemtypes') DEFAULT NULL,
-  `before_json` mediumtext DEFAULT NULL,
-  `after_json` mediumtext DEFAULT NULL,
-  `reverted` tinyint(1) NOT NULL DEFAULT 0,
-  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
-  PRIMARY KEY (`id`),
-  KEY `idx_furni_editor_log_item` (`item_id`,`action`,`reverted`),
-  KEY `idx_furni_editor_log_user` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `furniture`;
@@ -942,6 +1094,21 @@ CREATE TABLE `group_forums` (
   CONSTRAINT `group_forums_ibfk_1` FOREIGN KEY (`group_id`) REFERENCES `groups` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `group_invitations`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `group_invitations` (
+  `group_id` int(11) unsigned NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `inviter_id` int(11) NOT NULL,
+  `room_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `created_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`group_id`,`user_id`),
+  KEY `user_id` (`user_id`),
+  CONSTRAINT `fk_group_invitations_group_id` FOREIGN KEY (`group_id`) REFERENCES `groups` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_group_invitations_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `group_memberships`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -998,10 +1165,13 @@ DROP TABLE IF EXISTS `groups_items`;
 CREATE TABLE `groups_items` (
   `type` enum('base','symbol','color','color2','color3') NOT NULL,
   `id` int(255) NOT NULL,
+  `editor_id` int(11) DEFAULT NULL,
   `firstvalue` varchar(255) NOT NULL,
   `secondvalue` varchar(2000) NOT NULL,
   `enabled` tinyint(1) NOT NULL DEFAULT 1,
-  PRIMARY KEY (`id`,`type`)
+  `order_num` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`,`type`),
+  UNIQUE KEY `groups_items_editor_id` (`type`,`editor_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `habbicon_collections`;
@@ -1069,34 +1239,6 @@ CREATE TABLE `home_items` (
   CONSTRAINT `home_items_home_category_id_foreign` FOREIGN KEY (`home_category_id`) REFERENCES `home_categories` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
-DROP TABLE IF EXISTS `housekeeping_log`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `housekeeping_log` (
-  `id` int(11) NOT NULL AUTO_INCREMENT,
-  `timestamp` datetime(6) DEFAULT NULL,
-  `actor_id` int(11) NOT NULL,
-  `actor_name` varchar(125) NOT NULL DEFAULT '',
-  `target_type` varchar(16) NOT NULL DEFAULT 'user',
-  `target_id` int(11) NOT NULL DEFAULT 0,
-  `target_label` varchar(255) NOT NULL DEFAULT '',
-  `action` varchar(64) NOT NULL,
-  `detail` varchar(500) NOT NULL DEFAULT '',
-  `success` tinyint(1) NOT NULL DEFAULT 1,
-  PRIMARY KEY (`id`),
-  KEY `actor` (`actor_id`),
-  KEY `timestamp_action` (`timestamp`,`action`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-DROP TABLE IF EXISTS `housekeeping_online_peaks`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8mb4 */;
-CREATE TABLE `housekeeping_online_peaks` (
-  `day` date NOT NULL,
-  `peak` int(11) NOT NULL DEFAULT 0,
-  PRIMARY KEY (`day`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `items`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -1114,14 +1256,32 @@ CREATE TABLE `items` (
   `limited_number` int(11) DEFAULT 0,
   `limited_stack` int(11) DEFAULT 0,
   `room_ref` int(10) GENERATED ALWAYS AS (nullif(`room_id`,0)) STORED,
+  `chest_item_id` int(10) unsigned DEFAULT NULL,
+  `chest_transaction_id` bigint(20) unsigned DEFAULT NULL,
+  `chest_random_order` bigint(20) unsigned DEFAULT NULL,
+  `user_ref` int(11) GENERATED ALWAYS AS (nullif(`user_id`,0)) STORED,
   PRIMARY KEY (`id`),
   KEY `roomid` (`room_id`),
   KEY `user_room` (`user_id`,`room_id`),
   KEY `base_user` (`base_item`,`user_id`),
   KEY `fk_items_room_ref` (`room_ref`),
+  KEY `items_user_ref` (`user_ref`),
+  KEY `items_chest` (`chest_item_id`,`chest_transaction_id`),
   CONSTRAINT `fk_items_base_item` FOREIGN KEY (`base_item`) REFERENCES `furniture` (`id`),
   CONSTRAINT `fk_items_room_ref` FOREIGN KEY (`room_ref`) REFERENCES `rooms` (`id`),
-  CONSTRAINT `fk_items_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+  CONSTRAINT `fk_items_user_ref` FOREIGN KEY (`user_ref`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `wired_stored_item_chest` FOREIGN KEY (`chest_item_id`) REFERENCES `wired_chests` (`item_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `items_builders_club`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `items_builders_club` (
+  `item_id` int(10) unsigned NOT NULL,
+  `user_id` int(11) NOT NULL,
+  PRIMARY KEY (`item_id`),
+  KEY `user_id` (`user_id`),
+  CONSTRAINT `fk_items_builders_club_item_id` FOREIGN KEY (`item_id`) REFERENCES `items` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `items_groups`;
@@ -1183,6 +1343,55 @@ CREATE TABLE `logs_client_trade` (
   `2items` text DEFAULT NULL,
   `timestamp` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `marketplace_daily_sales`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `marketplace_daily_sales` (
+  `item_type` tinyint(3) unsigned NOT NULL,
+  `sprite_id` int(10) unsigned NOT NULL,
+  `sale_date` date NOT NULL,
+  `sold` bigint(20) unsigned NOT NULL,
+  `total_price` bigint(20) unsigned NOT NULL,
+  PRIMARY KEY (`item_type`,`sprite_id`,`sale_date`),
+  KEY `ix_marketplace_daily_date` (`sale_date`,`item_type`,`sprite_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `marketplace_operations`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `marketplace_operations` (
+  `operation_ref` char(36) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `kind` varchar(12) NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`operation_ref`),
+  KEY `user_operations` (`user_id`,`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `marketplace_sales`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `marketplace_sales` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `offer_id` int(10) unsigned NOT NULL,
+  `buyer_id` int(10) unsigned NOT NULL,
+  `seller_id` int(10) unsigned NOT NULL,
+  `furni_id` int(10) unsigned NOT NULL,
+  `item_id` int(10) unsigned NOT NULL,
+  `limited_number` int(10) unsigned NOT NULL,
+  `limited_stack` int(10) unsigned NOT NULL,
+  `item_type` tinyint(3) unsigned NOT NULL,
+  `sprite_id` int(10) unsigned NOT NULL,
+  `total_price` int(10) unsigned NOT NULL,
+  `seller_amount` int(10) unsigned NOT NULL,
+  `sold_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `ix_marketplace_sales_offer` (`offer_id`),
+  KEY `ix_marketplace_sales_item` (`item_type`,`sprite_id`,`sold_at`),
+  KEY `ix_marketplace_sales_buyer` (`buyer_id`,`sold_at`),
+  KEY `ix_marketplace_sales_seller` (`seller_id`,`sold_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `messenger_friendships`;
@@ -1302,6 +1511,18 @@ CREATE TABLE `moderation_topics` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `mystery_box_prizes`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `mystery_box_prizes` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `furniture_id` int(11) unsigned NOT NULL,
+  `weight` int(11) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  KEY `furniture_id` (`furniture_id`),
+  CONSTRAINT `fk_mystery_box_prizes_furniture_id` FOREIGN KEY (`furniture_id`) REFERENCES `furniture` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `navigator_categories`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -1394,28 +1615,205 @@ CREATE TABLE `recycler_levels` (
   PRIMARY KEY (`level`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `recycler_openings`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `recycler_openings` (
+  `reference` char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `operation_reference` char(36) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
+  `box_item_id` int(10) unsigned NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `prize_level` int(11) NOT NULL,
+  `reward_item_id` int(10) unsigned DEFAULT NULL,
+  `reward_definition_id` int(10) unsigned NOT NULL,
+  `chat_style_id` int(11) NOT NULL DEFAULT 0,
+  `opened_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`reference`),
+  UNIQUE KEY `box_item_id` (`box_item_id`),
+  UNIQUE KEY `reward_item_id` (`reward_item_id`),
+  KEY `user_history` (`user_id`,`opened_at`),
+  KEY `recycler_opening_operation` (`operation_reference`),
+  CONSTRAINT `recycler_opening_operation` FOREIGN KEY (`operation_reference`) REFERENCES `recycler_operations` (`reference`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_uca1400_ai_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/ /*!50017 DEFINER=`hotel`@`%`*/ /*!50003 TRIGGER recycler_openings_no_update BEFORE UPDATE ON recycler_openings FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Recycler openings cannot be changed' 
+*/;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_uca1400_ai_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/ /*!50017 DEFINER=`hotel`@`%`*/ /*!50003 TRIGGER recycler_openings_no_delete BEFORE DELETE ON recycler_openings FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Recycler openings cannot be deleted' 
+*/;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+DROP TABLE IF EXISTS `recycler_operations`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `recycler_operations` (
+  `reference` char(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `box_item_id` int(10) unsigned NOT NULL,
+  `configuration_hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `prize_id` int(11) NOT NULL,
+  `prize_level` int(11) NOT NULL,
+  `prize_item_id` int(10) unsigned NOT NULL,
+  `chat_style_id` int(11) NOT NULL DEFAULT 0,
+  `inputs_json` longtext NOT NULL CHECK (json_valid(`inputs_json`)),
+  `cost_duckets` int(11) NOT NULL CHECK (`cost_duckets` >= 0),
+  `balance_after` int(11) DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`reference`),
+  UNIQUE KEY `box_item_id` (`box_item_id`),
+  KEY `user_history` (`user_id`,`created_at`),
+  KEY `recycler_operation_revision` (`configuration_hash`),
+  CONSTRAINT `recycler_operation_revision` FOREIGN KEY (`configuration_hash`) REFERENCES `recycler_revisions` (`hash`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_uca1400_ai_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/ /*!50017 DEFINER=`hotel`@`%`*/ /*!50003 TRIGGER recycler_operations_no_update BEFORE UPDATE ON recycler_operations FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Recycler receipts cannot be changed' 
+*/;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_uca1400_ai_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/ /*!50017 DEFINER=`hotel`@`%`*/ /*!50003 TRIGGER recycler_operations_no_delete BEFORE DELETE ON recycler_operations FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Recycler receipts cannot be deleted' 
+*/;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
 DROP TABLE IF EXISTS `recycler_prizes`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `recycler_prizes` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `level` int(11) NOT NULL,
-  `item_id` int(10) unsigned NOT NULL,
+  `item_id` int(10) unsigned DEFAULT NULL,
+  `chat_style_id` int(11) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `recycler_level_item` (`level`,`item_id`),
+  UNIQUE KEY `recycler_level_style` (`level`,`chat_style_id`),
   KEY `fk_recycler_prizes_item_id` (`item_id`),
   CONSTRAINT `fk_recycler_prizes_item_id` FOREIGN KEY (`item_id`) REFERENCES `furniture` (`id`),
   CONSTRAINT `fk_recycler_prizes_level` FOREIGN KEY (`level`) REFERENCES `recycler_levels` (`level`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `recycler_progress`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `recycler_progress` (
+  `user_id` int(11) NOT NULL,
+  `recycled_items` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `boxes_opened` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `recycled_rewards` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `rare_prizes` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `grand_prizes` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `initial_recycled_items` int(10) unsigned DEFAULT NULL,
+  `initial_boxes_opened` int(10) unsigned DEFAULT NULL,
+  `initial_recycled_rewards` int(10) unsigned DEFAULT NULL,
+  `initial_rare_prizes` int(10) unsigned DEFAULT NULL,
+  `initial_grand_prizes` int(10) unsigned DEFAULT NULL,
+  PRIMARY KEY (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `recycler_revisions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `recycler_revisions` (
+  `hash` char(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `configuration_json` longtext NOT NULL CHECK (json_valid(`configuration_json`)),
+  `created_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`hash`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_uca1400_ai_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/ /*!50017 DEFINER=`hotel`@`%`*/ /*!50003 TRIGGER recycler_revisions_no_update BEFORE UPDATE ON recycler_revisions FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Recycler revisions cannot be changed' 
+*/;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
+/*!50003 SET @saved_cs_client      = @@character_set_client */ ;
+/*!50003 SET @saved_cs_results     = @@character_set_results */ ;
+/*!50003 SET @saved_col_connection = @@collation_connection */ ;
+/*!50003 SET character_set_client  = utf8mb4 */ ;
+/*!50003 SET character_set_results = utf8mb4 */ ;
+/*!50003 SET collation_connection  = utf8mb4_uca1400_ai_ci */ ;
+/*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
+/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,ERROR_FOR_DIVISION_BY_ZERO,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION' */ ;
+DELIMITER ;;
+/*!50003 CREATE*/ /*!50017 DEFINER=`hotel`@`%`*/ /*!50003 TRIGGER recycler_revisions_no_delete BEFORE DELETE ON recycler_revisions FOR EACH ROW
+SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Recycler revisions cannot be deleted' 
+*/;;
+DELIMITER ;
+/*!50003 SET sql_mode              = @saved_sql_mode */ ;
+/*!50003 SET character_set_client  = @saved_cs_client */ ;
+/*!50003 SET character_set_results = @saved_cs_results */ ;
+/*!50003 SET collation_connection  = @saved_col_connection */ ;
 DROP TABLE IF EXISTS `recycler_settings`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `recycler_settings` (
   `id` int(11) NOT NULL,
   `enabled` tinyint(1) NOT NULL DEFAULT 0,
-  `slots` int(11) NOT NULL DEFAULT 5,
+  `slots` int(11) NOT NULL DEFAULT 8,
   `cooldown_seconds` int(11) NOT NULL DEFAULT 0,
+  `cost_duckets` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1444,7 +1842,7 @@ CREATE TABLE `reward_track_prizes` (
   `id` varchar(64) NOT NULL,
   `required_points` int(11) NOT NULL DEFAULT 0,
   `product_item_type_id` int(11) NOT NULL DEFAULT 0,
-  `reward_type` varchar(32) NOT NULL DEFAULT 'duckets',
+  `reward_type` varchar(32) NOT NULL DEFAULT '',
   `extra_params` varchar(255) NOT NULL DEFAULT '',
   `reward_amount` int(11) NOT NULL DEFAULT 0,
   `premium` tinyint(1) NOT NULL DEFAULT 0,
@@ -1561,6 +1959,7 @@ CREATE TABLE `room_chat_styles` (
   `required_permission` varchar(191) DEFAULT '',
   `requires_hc` tinyint(1) NOT NULL DEFAULT 0,
   `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `requires_ownership` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1625,11 +2024,14 @@ CREATE TABLE `room_models` (
   `door_z` double NOT NULL,
   `door_dir` int(4) NOT NULL DEFAULT 2,
   `heightmap` text NOT NULL,
-  `public_items` text NOT NULL,
   `required_club_level` int(11) NOT NULL DEFAULT 0,
   `required_permission` varchar(191) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL,
   `custom` tinyint(1) NOT NULL DEFAULT 0,
   `wall_height` int(11) NOT NULL DEFAULT -1,
+  `half_scale` tinyint(1) NOT NULL DEFAULT 1,
+  `camera_x` int(11) NOT NULL DEFAULT 0,
+  `camera_y` int(11) NOT NULL DEFAULT 0,
+  `camera_z` float NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1821,6 +2223,13 @@ CREATE TABLE `rooms` (
   `allow_hidewall` tinyint(1) NOT NULL DEFAULT 0,
   `hide_wired` tinyint(1) NOT NULL DEFAULT 0,
   `group_ref` int(11) unsigned GENERATED ALWAYS AS (nullif(`group_id`,0)) STORED,
+  `diagonal_squeeze` tinyint(1) NOT NULL DEFAULT 0,
+  `leave_on_door_tile` tinyint(1) NOT NULL DEFAULT 1,
+  `idle_sleep_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `idle_sleep_timeout_seconds` int(11) NOT NULL DEFAULT 300,
+  `idle_autokick_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `idle_autokick_timeout_seconds` int(11) NOT NULL DEFAULT 900,
+  `mute_all_pets` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   KEY `users_now` (`users_now`),
   KEY `caption` (`caption`),
@@ -1856,6 +2265,17 @@ CREATE TABLE `safety_quizzes` (
   `question_count` int(11) NOT NULL,
   `retry_seconds` int(11) NOT NULL DEFAULT 7200,
   PRIMARY KEY (`code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `schema_migrations`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `schema_migrations` (
+  `migration` varchar(191) NOT NULL,
+  `checksum` char(64) NOT NULL,
+  `source` enum('applied','detected','fresh_install','marked','running') NOT NULL,
+  `applied_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`migration`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `server_landing`;
@@ -2067,6 +2487,18 @@ CREATE TABLE `user_badges` (
   CONSTRAINT `fk_user_badges_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `user_builders_club`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_builders_club` (
+  `user_id` int(11) NOT NULL,
+  `expires_at` datetime(6) NOT NULL,
+  `furni_limit` int(10) unsigned NOT NULL DEFAULT 0,
+  `furni_addon` int(10) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`user_id`),
+  CONSTRAINT `fk_user_builders_club_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `user_calendar_claims`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -2082,6 +2514,19 @@ CREATE TABLE `user_calendar_claims` (
   CONSTRAINT `fk_user_calendar_claims_campaign_id` FOREIGN KEY (`campaign_id`) REFERENCES `campaign_calendars` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_user_calendar_claims_reward_id` FOREIGN KEY (`reward_id`) REFERENCES `campaign_calendar_rewards` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_user_calendar_claims_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `user_claimed_products`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_claimed_products` (
+  `user_id` int(11) NOT NULL,
+  `claim_id` varchar(64) NOT NULL,
+  `choice` int(11) NOT NULL DEFAULT -1,
+  `claimed_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`user_id`,`claim_id`),
+  KEY `claim_id` (`claim_id`),
+  CONSTRAINT `fk_user_claimed_products_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `user_clothing`;
@@ -2112,6 +2557,50 @@ CREATE TABLE `user_club_memberships` (
   CONSTRAINT `fk_user_club_memberships_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `user_collectible_collection_claims`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_collectible_collection_claims` (
+  `wallet_address` varchar(42) NOT NULL,
+  `collection_id` varchar(64) NOT NULL,
+  `kind` enum('bonus','reward') NOT NULL,
+  `claimed_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`wallet_address`,`collection_id`,`kind`),
+  KEY `user_collectible_collection_claims_collection` (`collection_id`),
+  CONSTRAINT `user_collectible_collection_claims_collection_fk` FOREIGN KEY (`collection_id`) REFERENCES `collectible_collections` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `user_collectible_collection_claims_wallet_fk` FOREIGN KEY (`wallet_address`) REFERENCES `collectible_wallets` (`address`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `user_collectible_reward_claims`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_collectible_reward_claims` (
+  `wallet_address` varchar(42) NOT NULL,
+  `claim_id` varchar(64) NOT NULL,
+  `claimed_amount` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`wallet_address`,`claim_id`),
+  KEY `user_collectible_reward_claims_claim` (`claim_id`),
+  CONSTRAINT `user_collectible_reward_claims_claim_fk` FOREIGN KEY (`claim_id`) REFERENCES `collectible_reward_claims` (`claim_id`) ON DELETE CASCADE,
+  CONSTRAINT `user_collectible_reward_claims_wallet_fk` FOREIGN KEY (`wallet_address`) REFERENCES `collectible_wallets` (`address`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `user_collectibles`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_collectibles` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `wallet_address` varchar(42) NOT NULL,
+  `product_code` varchar(64) NOT NULL,
+  `serial_number` int(11) NOT NULL,
+  `source` enum('shop','mint','collection_reward','collection_bonus','reward_claim','staff') NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `user_collectibles_serial` (`product_code`,`serial_number`),
+  KEY `user_collectibles_wallet` (`wallet_address`),
+  CONSTRAINT `user_collectibles_product_fk` FOREIGN KEY (`product_code`) REFERENCES `collectible_products` (`product_code`),
+  CONSTRAINT `user_collectibles_wallet_fk` FOREIGN KEY (`wallet_address`) REFERENCES `collectible_wallets` (`address`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `user_crafting_recipes`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -2119,7 +2608,7 @@ CREATE TABLE `user_crafting_recipes` (
   `user_id` int(11) NOT NULL,
   `recipe_id` int(11) NOT NULL,
   PRIMARY KEY (`user_id`,`recipe_id`),
-  KEY `recipe_id` (`recipe_id`),
+  KEY `fk_user_crafting_recipes_recipe_id` (`recipe_id`),
   CONSTRAINT `fk_user_crafting_recipes_recipe_id` FOREIGN KEY (`recipe_id`) REFERENCES `crafting_recipes` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_user_crafting_recipes_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -2135,6 +2624,27 @@ CREATE TABLE `user_currencies` (
   KEY `type_amount` (`type`,`amount`),
   CONSTRAINT `fk_user_currencies_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
   CONSTRAINT `chk_user_currencies_type` CHECK (`type` >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `user_daily_tasks`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_daily_tasks` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `task_id` int(11) NOT NULL,
+  `day` date NOT NULL,
+  `expires_at` datetime(6) NOT NULL,
+  `progress` int(11) NOT NULL DEFAULT 0,
+  `status` tinyint(4) NOT NULL DEFAULT 0,
+  `completed_at` datetime(6) DEFAULT NULL,
+  `claimed_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `user_day_task` (`user_id`,`day`,`task_id`),
+  KEY `user_status_day` (`user_id`,`status`,`day`),
+  KEY `task_id` (`task_id`),
+  CONSTRAINT `fk_user_daily_tasks_task_id` FOREIGN KEY (`task_id`) REFERENCES `daily_tasks` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_user_daily_tasks_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `user_effects`;
@@ -2247,6 +2757,65 @@ CREATE TABLE `user_info` (
   CONSTRAINT `fk_user_info_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `user_launcher_tokens`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_launcher_tokens` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `token_hash` char(64) NOT NULL,
+  `credential_generation` int(11) unsigned NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  `expires_at` datetime(6) NOT NULL,
+  `last_used_at` datetime(6) DEFAULT NULL,
+  `revoked_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `token_hash` (`token_hash`),
+  KEY `user_id` (`user_id`),
+  KEY `expires_at` (`expires_at`),
+  CONSTRAINT `fk_user_launcher_tokens_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `user_mystery_boxes`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_mystery_boxes` (
+  `user_id` int(11) NOT NULL,
+  `box_color` varchar(16) NOT NULL DEFAULT '',
+  `key_color` varchar(16) NOT NULL DEFAULT '',
+  PRIMARY KEY (`user_id`),
+  CONSTRAINT `fk_user_mystery_boxes_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `user_nft_outfits`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_nft_outfits` (
+  `user_id` int(11) NOT NULL,
+  `nft_id` int(11) NOT NULL,
+  `fallback_figure` varchar(255) NOT NULL,
+  `fallback_gender` enum('M','F') NOT NULL,
+  PRIMARY KEY (`user_id`),
+  KEY `user_nft_outfits_nft_id` (`nft_id`),
+  CONSTRAINT `user_nft_outfits_nft_fk` FOREIGN KEY (`nft_id`) REFERENCES `user_nft_wardrobe` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `user_nft_outfits_user_fk` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `user_nft_wardrobe`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_nft_wardrobe` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `figure` varchar(255) NOT NULL,
+  `gender` enum('M','F') NOT NULL,
+  `contract_key` varchar(64) NOT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `user_nft_wardrobe_user_id` (`user_id`),
+  CONSTRAINT `user_nft_wardrobe_user_fk` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `user_permissions`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -2270,12 +2839,25 @@ DROP TABLE IF EXISTS `user_presents`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `user_presents` (
   `item_id` int(10) unsigned NOT NULL,
-  `base_id` int(10) unsigned NOT NULL,
+  `base_id` int(10) unsigned DEFAULT NULL,
   `extra_data` text NOT NULL,
+  `chat_style_id` int(11) DEFAULT NULL,
   PRIMARY KEY (`item_id`),
   KEY `fk_user_presents_base_id` (`base_id`),
   CONSTRAINT `fk_user_presents_base_id` FOREIGN KEY (`base_id`) REFERENCES `furniture` (`id`),
   CONSTRAINT `fk_user_presents_item_id` FOREIGN KEY (`item_id`) REFERENCES `items` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `user_purchased_chat_styles`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_purchased_chat_styles` (
+  `user_id` int(11) NOT NULL,
+  `style_id` int(11) NOT NULL,
+  PRIMARY KEY (`user_id`,`style_id`),
+  KEY `fk_purchased_chat_style` (`style_id`),
+  CONSTRAINT `fk_purchased_chat_style` FOREIGN KEY (`style_id`) REFERENCES `room_chat_styles` (`id`),
+  CONSTRAINT `fk_purchased_chat_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `user_quests`;
@@ -2422,16 +3004,12 @@ CREATE TABLE `user_statistics` (
   `OnlineTime` bigint(20) NOT NULL DEFAULT 0,
   `Respect` int(6) NOT NULL DEFAULT 0,
   `RespectGiven` int(6) NOT NULL DEFAULT 0,
-  `GiftsGiven` int(6) NOT NULL DEFAULT 0,
-  `GiftsReceived` int(6) NOT NULL DEFAULT 0,
   `DailyRespectPoints` int(1) NOT NULL DEFAULT 3,
   `DailyPetRespectPoints` int(1) NOT NULL DEFAULT 3,
   `AchievementScore` int(7) NOT NULL DEFAULT 0,
   `quest_id` int(10) unsigned NOT NULL DEFAULT 0,
-  `quest_progress` int(10) NOT NULL DEFAULT 0,
   `groupid` int(11) unsigned NOT NULL DEFAULT 0,
   `respectsTimestamp` varchar(6) DEFAULT '10/19',
-  `forum_posts` int(11) NOT NULL DEFAULT 0,
   `group_ref` int(11) unsigned GENERATED ALWAYS AS (nullif(`groupid`,0)) STORED,
   PRIMARY KEY (`id`),
   KEY `OnlineTime` (`OnlineTime`),
@@ -2487,9 +3065,6 @@ CREATE TABLE `users` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `username` varchar(125) NOT NULL,
   `password` varchar(255) DEFAULT NULL,
-  `two_factor_secret` text DEFAULT NULL,
-  `two_factor_recovery_codes` text DEFAULT NULL,
-  `two_factor_confirmed_at` timestamp NULL DEFAULT NULL,
   `mail` varchar(255) DEFAULT 'defaultuser@meth0d.org',
   `auth_ticket` varchar(60) DEFAULT NULL,
   `auth_ticket_expires_at` datetime(6) DEFAULT NULL,
@@ -2502,20 +3077,23 @@ CREATE TABLE `users` (
   `online` tinyint(1) DEFAULT 0,
   `ip_last` varchar(45) DEFAULT '',
   `ip_reg` varchar(45) DEFAULT NULL,
-  `vip` tinyint(1) DEFAULT 1,
   `time_muted` double DEFAULT 0,
-  `bubble_id` tinyint(4) NOT NULL DEFAULT 0,
+  `bubble_id` int(11) NOT NULL DEFAULT 0,
   `credential_generation` int(11) unsigned NOT NULL DEFAULT 0,
   `auth_ticket_session` char(32) DEFAULT NULL,
   `account_created` datetime DEFAULT NULL,
   `last_online` datetime DEFAULT NULL,
   `last_change` datetime DEFAULT NULL,
+  `two_factor_secret` text DEFAULT NULL,
+  `two_factor_recovery_codes` text DEFAULT NULL,
+  `two_factor_confirmed_at` timestamp NULL DEFAULT NULL,
+  `last_login` int(10) unsigned NOT NULL DEFAULT 0,
+  `hidden_staff` tinyint(1) NOT NULL DEFAULT 0,
   `referral_code` varchar(255) DEFAULT NULL,
   `website_balance` bigint(20) unsigned NOT NULL DEFAULT 0,
-  `hidden_staff` tinyint(1) NOT NULL DEFAULT 0,
   `team_id` bigint(20) unsigned DEFAULT NULL,
   `website_remember_token` varchar(100) DEFAULT NULL,
-  `last_login` int(10) unsigned NOT NULL DEFAULT 0,
+  `account_level` int(11) NOT NULL DEFAULT 8,
   PRIMARY KEY (`id`),
   UNIQUE KEY `username` (`username`) USING BTREE,
   UNIQUE KEY `users_referral_code_unique` (`referral_code`),
@@ -2525,7 +3103,6 @@ CREATE TABLE `users` (
   KEY `auth_ticket` (`auth_ticket`),
   KEY `last_online` (`last_online`),
   KEY `users_team_id_foreign` (`team_id`),
-  KEY `users_ip_register_registration_index` (`ip_reg`),
   CONSTRAINT `users_team_id_foreign` FOREIGN KEY (`team_id`) REFERENCES `website_teams` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -2602,6 +3179,17 @@ CREATE TABLE `users_settings` (
   `disable_forced_effects` tinyint(1) NOT NULL DEFAULT 0,
   `allow_mimic` tinyint(1) NOT NULL DEFAULT 1,
   `home_room_ref` int(10) GENERATED ALWAYS AS (nullif(`home_room`,0)) STORED,
+  `wired_menu_button` tinyint(1) NOT NULL DEFAULT 0,
+  `wired_inspect_button` tinyint(1) NOT NULL DEFAULT 0,
+  `wired_play_test` tinyint(1) NOT NULL DEFAULT 0,
+  `wired_whisper_disabled` tinyint(1) NOT NULL DEFAULT 0,
+  `wired_show_all_notifications` tinyint(1) NOT NULL DEFAULT 0,
+  `wired_ui_style` text NOT NULL DEFAULT '',
+  `chat_font_size` tinyint(4) NOT NULL DEFAULT 0,
+  `chat_mode` tinyint(4) NOT NULL DEFAULT 0,
+  `chat_bubble_width` tinyint(4) NOT NULL DEFAULT 1,
+  `chat_scroll_speed` tinyint(4) NOT NULL DEFAULT 1,
+  `friend_online_indicator` tinyint(4) NOT NULL DEFAULT 0,
   PRIMARY KEY (`user_id`),
   KEY `fk_users_settings_home_room_ref` (`home_room_ref`),
   CONSTRAINT `fk_users_settings_home_room_ref` FOREIGN KEY (`home_room_ref`) REFERENCES `rooms` (`id`),
@@ -3221,6 +3809,62 @@ CREATE TABLE `website_wordfilter` (
   UNIQUE KEY `website_wordfilter_word_unique` (`word`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `wired_chest_transaction_entries`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wired_chest_transaction_entries` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `transaction_id` bigint(20) unsigned NOT NULL,
+  `chest_id` int(10) unsigned NOT NULL,
+  `item_id` int(10) unsigned DEFAULT NULL,
+  `is_deposit` tinyint(1) NOT NULL,
+  `coins` int(10) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `wired_chest_entry_log` (`transaction_id`),
+  KEY `wired_chest_entries_chest` (`chest_id`,`transaction_id`),
+  CONSTRAINT `wired_chest_entry_log` FOREIGN KEY (`transaction_id`) REFERENCES `wired_chest_transactions` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `wired_chest_transactions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wired_chest_transactions` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `operation_id` char(32) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `room_id` int(11) NOT NULL,
+  `source_id` int(10) unsigned NOT NULL,
+  `log_type` tinyint(3) unsigned NOT NULL DEFAULT 0,
+  `result` longtext NOT NULL,
+  `created_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `operation_id` (`operation_id`),
+  KEY `wired_chest_transactions_room` (`room_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `wired_chests`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wired_chests` (
+  `item_id` int(10) unsigned NOT NULL,
+  `kind` tinyint(3) unsigned NOT NULL,
+  `coins` int(10) unsigned NOT NULL DEFAULT 0,
+  `capacity_level` int(10) unsigned NOT NULL DEFAULT 0,
+  `settings` longtext NOT NULL,
+  PRIMARY KEY (`item_id`),
+  CONSTRAINT `wired_chest_item` FOREIGN KEY (`item_id`) REFERENCES `items` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `wired_contracts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wired_contracts` (
+  `item_id` int(10) unsigned NOT NULL,
+  `contract` longtext NOT NULL,
+  PRIMARY KEY (`item_id`),
+  CONSTRAINT `wired_contract_item` FOREIGN KEY (`item_id`) REFERENCES `items` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `wired_item_configurations`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -3246,6 +3890,44 @@ CREATE TABLE `wired_items` (
   CONSTRAINT `fk_wired_items_id` FOREIGN KEY (`id`) REFERENCES `items` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `wired_labels`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wired_labels` (
+  `item_id` int(10) unsigned NOT NULL,
+  `text` text NOT NULL,
+  `bubble_color` int(11) NOT NULL DEFAULT 4278912,
+  `visibility` tinyint(1) NOT NULL DEFAULT 1,
+  `always_open` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`item_id`),
+  CONSTRAINT `fk_wired_labels_item_id` FOREIGN KEY (`item_id`) REFERENCES `items` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `wired_link_endpoints`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wired_link_endpoints` (
+  `item_id` int(10) unsigned NOT NULL,
+  `network_id` int(10) unsigned DEFAULT NULL,
+  `receive_local` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`item_id`),
+  KEY `wired_link_endpoints_network` (`network_id`),
+  CONSTRAINT `fk_wired_link_endpoints_item_id` FOREIGN KEY (`item_id`) REFERENCES `items` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_wired_link_endpoints_network_id` FOREIGN KEY (`network_id`) REFERENCES `wired_link_networks` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `wired_link_networks`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wired_link_networks` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `owner_id` int(11) NOT NULL,
+  `name` varchar(255) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `wired_link_networks_owner` (`owner_id`),
+  CONSTRAINT `fk_wired_link_networks_owner_id` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `wired_reward_state`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
@@ -3254,6 +3936,16 @@ CREATE TABLE `wired_reward_state` (
   `claims` longtext NOT NULL,
   PRIMARY KEY (`item_id`),
   CONSTRAINT `fk_wired_reward_state_item_id` FOREIGN KEY (`item_id`) REFERENCES `items` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `wired_shared_variable_addons`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wired_shared_variable_addons` (
+  `reference_item_id` int(10) unsigned NOT NULL,
+  `addons` longtext NOT NULL,
+  PRIMARY KEY (`reference_item_id`),
+  CONSTRAINT `fk_wired_shared_variable_addons_item_id` FOREIGN KEY (`reference_item_id`) REFERENCES `items` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `wired_variable_locks`;
@@ -3272,13 +3964,28 @@ CREATE TABLE `wired_variable_values` (
   `definition_id` int(10) unsigned NOT NULL,
   `target_kind` tinyint(3) unsigned NOT NULL,
   `holder_id` bigint(20) NOT NULL,
-  `value` int(11) NOT NULL,
+  `value` bigint(20) NOT NULL,
   `created_at` datetime(6) DEFAULT NULL,
   `updated_at` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`definition_id`,`target_kind`,`holder_id`),
   KEY `definition_holder` (`definition_id`,`holder_id`),
   KEY `definition_kind_value` (`definition_id`,`target_kind`,`value`),
   CONSTRAINT `fk_wired_variable_values_definition_id` FOREIGN KEY (`definition_id`) REFERENCES `items` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `wired_web_api_keys`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `wired_web_api_keys` (
+  `item_id` int(10) unsigned NOT NULL,
+  `room_id` int(10) unsigned NOT NULL,
+  `read_key_hash` char(64) DEFAULT NULL,
+  `write_key_hash` char(64) DEFAULT NULL,
+  `bulk_delete` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`item_id`),
+  UNIQUE KEY `wired_web_api_read_key` (`read_key_hash`),
+  UNIQUE KEY `wired_web_api_write_key` (`write_key_hash`),
+  CONSTRAINT `fk_wired_web_api_keys_item_id` FOREIGN KEY (`item_id`) REFERENCES `items` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `wordfilter`;
