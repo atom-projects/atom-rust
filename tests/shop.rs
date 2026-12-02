@@ -1,7 +1,8 @@
 use app::http::handlers::{shop, shop_purchases, shop_vouchers};
 use app::models::{
-    ShopCategory, ShopItem, ShopItemType, ShopPackage, ShopPackageItem, ShopPurchase, ShopVoucher, User,
+    Role, ShopCategory, ShopItem, ShopItemType, ShopPackage, ShopPackageItem, ShopPurchase, ShopVoucher, User,
 };
+use app::services::rcon::RconClient;
 use laravel::db::{self, col, values};
 use laravel::http::client;
 use laravel::model::{create, joined};
@@ -512,6 +513,7 @@ async fn rank_limits_apply_to_the_recipient(app: Application) -> laravel::Result
 #[laravel::test]
 async fn every_reward_type_is_delivered(app: Application) -> laravel::Result<()> {
     let player = buyer(10_000).await?;
+    create!(Role::factory() { security_level: 5 }).await?;
     let furniture = db::table("furniture")
         .insert_get_id(values! { item_name: "throne" }, "id")
         .await?;
@@ -548,6 +550,100 @@ async fn every_reward_type_is_delivered(app: Application) -> laravel::Result<()>
     app.assert_database_has("user_badges", json!({ "user_id": player.id, "badge_id": "TSTB" }))
         .await;
     assert_eq!(User::find_or_fail(player.id).await?.rank, Some(5));
+
+    Ok(())
+}
+
+async fn rank_package(rank: &str) -> laravel::Result<ShopPackage> {
+    let package = ShopPackage::factory().create().await?;
+    attach(&package, &reward(ShopItemType::Rank, rank).await?, 1).await?;
+
+    Ok(package)
+}
+
+#[laravel::test]
+async fn a_rank_item_gives_the_role_of_that_rank(app: Application) -> laravel::Result<()> {
+    let player = buyer(10_000).await?;
+    let vip = create!(Role::factory() { security_level: 3 }).await?;
+    let package = rank_package("3").await?;
+
+    app.post(route!(shop_purchases::store, &package)?)
+        .acting_as(&player)
+        .header("idempotency-key", "rank-1")
+        .json(json!({}))
+        .await
+        .assert_created();
+
+    app.assert_database_has("user_roles", json!({ "user_id": player.id, "role_id": vip.id }))
+        .await;
+    assert_eq!(User::find_or_fail(player.id).await?.current_rank().await?, 3);
+    assert_eq!(User::find_or_fail(player.id).await?.rank, Some(3));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rank_item_is_refused_when_the_recipient_already_has_that_rank(app: Application) -> laravel::Result<()> {
+    let player = User::factory()
+        .ranked(4_u32)
+        .create()
+        .website_balance(10_000_u64)
+        .await?;
+    create!(Role::factory() { security_level: 2 }).await?;
+    let package = rank_package("2").await?;
+
+    app.post(route!(shop_purchases::store, &package)?)
+        .acting_as(&player)
+        .header("idempotency-key", "rank-lower")
+        .json(json!({}))
+        .await
+        .assert_unprocessable()
+        .assert_json_path(
+            "message",
+            "The account that receives this package already has this rank or a higher one",
+        );
+
+    assert_eq!(balance_of(&player).await?, 10_000);
+    assert_eq!(User::find_or_fail(player.id).await?.current_rank().await?, 4);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rank_item_cannot_give_a_staff_rank(app: Application) -> laravel::Result<()> {
+    let player = buyer(10_000).await?;
+    create!(Role::factory() { security_level: 4, is_staff: true }).await?;
+    let package = rank_package("4").await?;
+
+    app.post(route!(shop_purchases::store, &package)?)
+        .acting_as(&player)
+        .header("idempotency-key", "rank-staff")
+        .json(json!({}))
+        .await
+        .assert_unprocessable()
+        .assert_json_path("message", "This package is currently unavailable");
+
+    assert_eq!(balance_of(&player).await?, 10_000);
+    assert_eq!(User::find_or_fail(player.id).await?.current_rank().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_online_recipient_is_alerted_and_disconnected_before_delivery(app: Application) -> laravel::Result<()> {
+    let rcon = app.swap(RconClient::fake().connected());
+    let player = User::factory().online().create().website_balance(2000_u64).await?;
+    let package = starter_bundle().await?;
+
+    app.post(route!(shop_purchases::store, &package)?)
+        .acting_as(&player)
+        .header("idempotency-key", "online-1")
+        .json(json!({}))
+        .await
+        .assert_unprocessable()
+        .assert_json_path("message", "Please logout before purchasing a package");
+
+    rcon.assert_sent("disconnect_user", &[&player.id.to_string()]);
 
     Ok(())
 }

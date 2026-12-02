@@ -3,6 +3,7 @@ use app::http::handlers::sessions;
 use app::models::User;
 use app::support::php_crypt;
 use laravel::db::{self, col, values};
+use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 
@@ -219,6 +220,45 @@ async fn guests_cannot_log_out(app: Application) -> laravel::Result<()> {
         .json(json!({}))
         .await
         .assert_unauthorized();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn accented_spellings_of_a_username_share_its_login_limit(app: Application) -> laravel::Result<()> {
+    create!(User::factory() { username: "loginlimit" }).await?;
+
+    for _ in 0..5 {
+        app.post(route!(sessions::store)?)
+            .json(json!({ "username": "loginlimit", "password": "wrong" }))
+            .await
+            .assert_unprocessable();
+    }
+
+    app.post(route!(sessions::store)?)
+        .json(json!({ "username": "lóginlimit", "password": "password" }))
+        .await
+        .assert_too_many_requests()
+        .assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn logins_from_one_address_are_throttled_across_usernames(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+
+    for attempt in 0..30 {
+        app.post(route!(sessions::store)?)
+            .json(json!({ "username": format!("nobody{attempt}"), "password": "wrong" }))
+            .await
+            .assert_unprocessable();
+    }
+
+    app.post(route!(sessions::store)?)
+        .json(json!({ "username": "nobody-else", "password": "wrong" }))
+        .await
+        .assert_too_many_requests();
 
     Ok(())
 }

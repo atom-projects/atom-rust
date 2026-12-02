@@ -1,7 +1,7 @@
 use std::io::Cursor;
 use std::path::PathBuf;
 
-use app::http::handlers::badges;
+use app::http::handlers::{badges, tickets};
 use app::models::{DrawnBadge, User};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -351,6 +351,71 @@ async fn a_corrupt_gif_cannot_charge_or_leave_a_file(app: Application) -> larave
 
     assert!(files_in(&directory).is_empty());
     assert_eq!(credits(&player).await?, Some(1000));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_frame_larger_than_the_badge_is_rejected_without_charging(app: Application) -> laravel::Result<()> {
+    let directory = badge_directory().await?;
+    let player = User::factory().create().credits(1000).await?;
+    let mut oversized = gif(2000, 2000);
+    oversized[6..10].copy_from_slice(&[40, 0, 40, 0]);
+    assert!(oversized.len() < 40_960);
+
+    app.post(route!(badges::store)?)
+        .acting_as(&player)
+        .json(purchase(&oversized))
+        .await
+        .assert_internal_server_error()
+        .assert_json_path("code", "badge_purchase_failed");
+
+    app.assert_database_count("website_drawbadges", 0).await;
+    assert!(files_in(&directory).is_empty());
+    assert_eq!(credits(&player).await?, Some(1000));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn online_players_cannot_buy_a_badge(app: Application) -> laravel::Result<()> {
+    let directory = badge_directory().await?;
+    let player = User::factory().online().create().credits(1000).await?;
+
+    app.post(route!(badges::store)?)
+        .acting_as(&player)
+        .json(purchase(&gif(40, 40)))
+        .await
+        .assert_bad_request()
+        .assert_exact_json(json!({
+            "code": "badge_purchase_failed",
+            "message": "You must be offline to buy a badge.",
+        }));
+
+    app.assert_database_count("website_drawbadges", 0).await;
+    assert!(files_in(&directory).is_empty());
+    assert_eq!(credits(&player).await?, Some(1000));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn other_limited_routes_do_not_use_up_the_badge_limit(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+
+    for _ in 0..10 {
+        app.post(route!(tickets::store)?)
+            .acting_as(&player)
+            .json(json!({}))
+            .await
+            .assert_unprocessable();
+    }
+
+    app.post(route!(badges::store)?)
+        .acting_as(&player)
+        .json(json!({}))
+        .await
+        .assert_unprocessable();
 
     Ok(())
 }

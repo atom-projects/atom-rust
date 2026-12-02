@@ -334,6 +334,24 @@ async fn the_guestbook_widget_lists_the_newest_messages_first(app: Application) 
 }
 
 #[laravel::test]
+async fn the_guestbook_widget_shows_the_fifty_newest_messages(app: Application) -> laravel::Result<()> {
+    let owner = User::factory().create().await?;
+    let author = User::factory().create().await?;
+    let item = widget(&owner, "My Guestbook").await?;
+    for _ in 0..51 {
+        create!(UserHomeMessage::factory() { user: &author, recipient_user: &owner }).await?;
+    }
+
+    app.get(route!(homes::widgets::show, &owner, &item)?)
+        .json(json!({}))
+        .await
+        .assert_ok()
+        .assert_json_count_at("data.content", 50);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_groups_widget_is_not_supported(app: Application) -> laravel::Result<()> {
     let owner = User::factory().create().await?;
     let item = widget(&owner, "My Groups").await?;

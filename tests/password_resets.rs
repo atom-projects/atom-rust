@@ -72,11 +72,31 @@ async fn a_new_link_replaces_the_old_one(app: Application) -> laravel::Result<()
     let player = User::factory().create().await?;
 
     let first = request_link(&app, &player).await?;
+    app.travel(61.seconds());
     let second = request_link(&app, &player).await?;
 
     assert_ne!(first, second);
     app.assert_database_count("website_password_resets", 1).await;
     app.assert_database_has("website_password_resets", json!({ "token": hashed(&second) }))
+        .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_mail_gets_at_most_one_reset_link_a_minute(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    let first = request_link(&app, &player).await?;
+    let mail = mail::fake();
+
+    app.post(route!(password_reset_links::store)?)
+        .json(json!({ "mail": player.mail }))
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "message": "We have e-mailed your password reset link!" }));
+
+    mail.assert_nothing_sent();
+    app.assert_database_has("website_password_resets", json!({ "token": hashed(&first) }))
         .await;
 
     Ok(())
