@@ -30,6 +30,6 @@ pub fn routes(route: &mut Router) {
             route.get("/applications/{website_open_position}", applications::show);
             route
                 .post("/applications/{website_open_position}", applications::store)
-                .middleware(Throttle::per_minute(10));
+                .middleware(Throttle::per_minute(10).bucket("applications"));
         });
 }

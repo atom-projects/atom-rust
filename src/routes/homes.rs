@@ -24,15 +24,15 @@ pub fn routes(route: &mut Router) {
             route.get("/homes/{user:username}/inventory", homes::inventory::index);
             route
                 .put("/homes/{user:username}", homes::update)
-                .middleware(Throttle::per_minute(10));
+                .middleware(Throttle::per_minute(10).bucket("home-updates"));
             route
                 .post("/homes/{user:username}/purchases", homes::purchases::store)
-                .middleware(Throttle::per_minute(30));
+                .middleware(Throttle::per_minute(30).bucket("home-purchases"));
             route
                 .post("/homes/{user:username}/messages", homes::messages::store)
-                .middleware(Throttle::per_minute(10));
+                .middleware(Throttle::per_minute(10).bucket("home-messages"));
             route
                 .post("/homes/{user:username}/ratings", homes::ratings::store)
-                .middleware(Throttle::per_minute(10));
+                .middleware(Throttle::per_minute(10).bucket("home-ratings"));
         });
 }

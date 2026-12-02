@@ -13,14 +13,16 @@ pub fn routes(route: &mut Router) {
             route.get("/badges", badges::index);
             route
                 .post("/badges", badges::store)
-                .middleware(Throttle::per_minute(10));
-            route.post("/logo", logos::store).middleware(Throttle::per_minute(10));
+                .middleware(Throttle::per_minute(10).bucket("badges"));
+            route
+                .post("/logo", logos::store)
+                .middleware(Throttle::per_minute(10).bucket("logos"));
             route.get("/rare-values", rare_values::index);
             route.get("/rare-values/{rare_value}", rare_values::show);
             route.post("/client/launch", client_launches::store).middleware((
                 find_retros_vote,
                 vpn_checker,
-                Throttle::per_minute(10),
+                Throttle::per_minute(10).bucket("client-launches"),
             ));
         });
 }

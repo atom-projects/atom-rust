@@ -10,7 +10,12 @@ use crate::http::middleware::{check_ban, force_staff_two_factor, guest, maintena
 
 pub fn routes(route: &mut Router) {
     route
-        .middleware((guest, maintenance, check_ban, Throttle::per_minute(6)))
+        .middleware((
+            guest,
+            maintenance,
+            check_ban,
+            Throttle::per_minute(6).bucket("guest-account"),
+        ))
         .group(|route| {
             route.post("/register", registrations::store);
             route.post("/forgot-password", password_reset_links::store);
@@ -26,7 +31,7 @@ pub fn routes(route: &mut Router) {
             route.get("/sessions", account_sessions::index);
             route
                 .post("/referral-claim", referral_claims::store)
-                .middleware(Throttle::per_minute(5));
+                .middleware(Throttle::per_minute(5).bucket("referral-claims"));
         });
 
     route

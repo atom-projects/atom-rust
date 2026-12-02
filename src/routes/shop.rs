@@ -15,14 +15,14 @@ pub fn routes(route: &mut Router) {
             route.get("/shop", shop::index);
             route
                 .post("/shop/packages/{shop_package}/purchases", shop_purchases::store)
-                .middleware(Throttle::per_minute(10));
+                .middleware(Throttle::per_minute(10).bucket("shop-purchases"));
             route.get("/shop/purchases", shop_purchases::index);
             route
                 .post("/shop/vouchers", shop_vouchers::store)
-                .middleware(Throttle::per_minute(5));
+                .middleware(Throttle::per_minute(5).bucket("shop-vouchers"));
             route
                 .post("/shop/paypal/orders", paypal_orders::store)
-                .middleware(Throttle::per_minute(10));
+                .middleware(Throttle::per_minute(10).bucket("paypal-orders"));
             route.get("/shop/paypal/orders/{order}", paypal_orders::show);
         });
 
@@ -31,7 +31,7 @@ pub fn routes(route: &mut Router) {
             maintenance,
             check_ban,
             force_staff_two_factor,
-            Throttle::per_minute(10),
+            Throttle::per_minute(10).bucket("paypal-checkouts"),
         ));
         route.get("/successful-transaction", paypal_returns::show);
         route.get("/cancelled-transaction", paypal_cancellations::show);
