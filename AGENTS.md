@@ -2,7 +2,11 @@
 
 This is the Laravel for Rust backend of Atom CMS. It serves a JSON API to the Nuxt themes and has no frontend of its own.
 
-The database belongs to the Plus emulator and the PHP housekeeping app. Never add a migration here. `database/schema/mariadb-schema.sql` is a copy of that schema, used only to build test databases.
+The database starts as a PlusEMU install. This app ships every Atom CMS migration, so a fresh install needs nothing from the PHP app.
+
+- Each migration has the same file name as its PHP Atom CMS migration and makes the same change. Both apps record migrations in the same `migrations` table, so a database migrated by one app is never migrated again by the other.
+- Add a new migration to both apps, with the same name and the same SQL.
+- `tests/fixtures/schema/mariadb-schema.sql` is the PlusEMU fresh install schema. Tests load it, then run the migrations. Production never loads a schema dump, so do not add one under `database/schema`.
 
 ## Project Layout
 
@@ -13,7 +17,7 @@ The database belongs to the Plus emulator and the PHP housekeeping app. Never ad
 - `src/config/` — Application configuration structs.
 - `src/console/` — Console commands.
 - `src/events/` & `src/listeners/` — Application events and listeners.
-- `database/migrations/` — Stays empty.
+- `database/migrations/` - The Atom CMS migrations, with the same names as in PHP Atom CMS.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
 ## Commands
