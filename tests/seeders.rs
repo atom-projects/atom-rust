@@ -228,3 +228,48 @@ async fn the_welcome_article_escapes_the_hotel_name(app: Application) -> laravel
 
     Ok(())
 }
+
+#[laravel::test]
+async fn settings_seeding_moves_the_old_icon_path_to_the_furniture_icon_path(app: Application) -> laravel::Result<()> {
+    db::table("website_settings")
+        .insert(values! { key: "rare_values_icons_path", value: "/custom/icons", comment: "" })
+        .await?;
+
+    app.seed(app::seeders::website_settings).await;
+
+    app.assert_database_missing("website_settings", json!({ "key": "rare_values_icons_path" }))
+        .await;
+    app.assert_database_has(
+        "website_settings",
+        json!({ "key": "furniture_icons_path", "value": "/custom/icons" }),
+    )
+    .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn settings_seeding_drops_the_old_icon_path_when_the_furniture_icon_path_exists(
+    app: Application,
+) -> laravel::Result<()> {
+    for (key, value) in [
+        ("rare_values_icons_path", "/old/icons"),
+        ("furniture_icons_path", "/new/icons"),
+    ] {
+        db::table("website_settings")
+            .insert(values! { key: key, value: value, comment: "" })
+            .await?;
+    }
+
+    app.seed(app::seeders::website_settings).await;
+
+    app.assert_database_missing("website_settings", json!({ "key": "rare_values_icons_path" }))
+        .await;
+    app.assert_database_has(
+        "website_settings",
+        json!({ "key": "furniture_icons_path", "value": "/new/icons" }),
+    )
+    .await;
+
+    Ok(())
+}

@@ -11,6 +11,8 @@ pub async fn website_settings() -> laravel::Result<()> {
         .await?;
     let site_name = laravel::config().section::<Site>().name.clone();
 
+    rename_rare_values_icons_path().await?;
+
     for (key, value, comment) in SETTINGS {
         if db::table("website_settings")
             .filter(col("key").eq(key))
@@ -30,11 +32,6 @@ pub async fn website_settings() -> laravel::Result<()> {
             .await?;
     }
 
-    db::table("website_settings")
-        .filter(col("key").eq("rare_values_icons_path"))
-        .update(values! { key: "furniture_icons_path" })
-        .await?;
-
     let recaptcha: Option<String> = db::table("website_settings")
         .filter(col("key").eq("google_recaptcha_enabled"))
         .value("value")
@@ -47,6 +44,24 @@ pub async fn website_settings() -> laravel::Result<()> {
     }
 
     Settings::forget().await
+}
+
+/// Older installs stored the furniture icon path as `rare_values_icons_path`. Keeps its value unless
+/// the new key already exists.
+async fn rename_rare_values_icons_path() -> laravel::Result<()> {
+    let old_key = || db::table("website_settings").filter(col("key").eq("rare_values_icons_path"));
+
+    if db::table("website_settings")
+        .filter(col("key").eq("furniture_icons_path"))
+        .exists()
+        .await?
+    {
+        old_key().delete().await?;
+    } else {
+        old_key().update(values! { key: "furniture_icons_path" }).await?;
+    }
+
+    Ok(())
 }
 
 /// PHP builds this message before it seeds `hotel_name`, so a fresh install gets it without a name.
