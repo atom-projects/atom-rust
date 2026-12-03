@@ -1,5 +1,5 @@
+use laravel::cache;
 use laravel::prelude::*;
-use laravel::{cache, db};
 
 use super::HotelUser;
 use crate::models::User;
@@ -10,12 +10,7 @@ const CACHE_KEY: &str = "api_online_users:username,motto,look:50";
 
 pub async fn index() -> laravel::Result<Json<Data<Vec<HotelUser>>>> {
     let users = cache::remember(CACHE_KEY, 30.seconds(), async || {
-        let users = User::query()
-            .filter(User::online.eq(true))
-            .order_by(db::random())
-            .limit(LIMIT)
-            .get()
-            .await?;
+        let users = User::random_online(LIMIT).await?;
 
         Ok(users.into_iter().map(HotelUser::from).collect::<Vec<_>>())
     })

@@ -80,6 +80,21 @@ impl User {
 
         Ok(level.map_or(1, u32::from))
     }
+
+    /// Up to `limit` players in the hotel, in random order. It shuffles only the IDs, which the
+    /// `online` index holds, and then loads the chosen rows.
+    pub async fn random_online(limit: u64) -> laravel::Result<Vec<User>> {
+        let ids = User::query()
+            .filter(User::online.eq(true))
+            .order_by(db::random())
+            .limit(limit)
+            .pluck(User::id)
+            .await?;
+        let mut users = User::query().filter(User::id.is_in(&ids)).get().await?;
+        users.sort_by_key(|user| ids.iter().position(|id| *id == user.id));
+
+        Ok(users)
+    }
 }
 
 #[derive(Deserialize, Serialize)]
