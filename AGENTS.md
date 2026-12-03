@@ -18,6 +18,7 @@ The database starts as a PlusEMU install. This app ships every Atom CMS migratio
 - `src/console/` — Console commands.
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` - The Atom CMS migrations, with the same names as in PHP Atom CMS.
+- `database/seeders/` - The Atom CMS seeders. `db:seed` must add the same rows as PHP `db:seed`, so change a seeder in both apps.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 
 ## Commands

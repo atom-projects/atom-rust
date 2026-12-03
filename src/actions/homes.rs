@@ -230,3 +230,55 @@ pub fn strip_tags(text: &str) -> String {
 
     stripped
 }
+
+/// Gives a player the default background and the My Profile widget, unless they already own one.
+pub async fn create_default_home(user_id: i32) -> laravel::Result<()> {
+    let owned = db::table("user_home_items")
+        .filter(col("user_id").eq(user_id))
+        .select(["home_item_id"]);
+    let owns = |kind: &str| db::table("home_items").filter(col("id").is_in(owned.clone()) & col("type").eq(kind));
+    let has_background = owns("b").exists().await?;
+    let has_profile_widget = owns("w").filter(col("name").eq("My Profile")).exists().await?;
+
+    let background: Option<u64> = match has_background {
+        true => None,
+        false => {
+            db::table("home_items")
+                .filter(col("type").eq("b"))
+                .order_by("id")
+                .value("id")
+                .await?
+        }
+    };
+    let widget: Option<u64> = match has_profile_widget {
+        true => None,
+        false => {
+            db::table("home_items")
+                .filter(col("type").eq("w") & col("name").eq("My Profile"))
+                .order_by("id")
+                .value("id")
+                .await?
+        }
+    };
+    let now = laravel::now().timestamp();
+
+    if let Some(background) = background {
+        db::table("user_home_items")
+            .insert(values! {
+                user_id: user_id, home_item_id: background, x: 0, y: 0, z: 0, placed: true,
+                theme: None::<String>, created_at: now, updated_at: now,
+            })
+            .await?;
+    }
+
+    if let Some(widget) = widget {
+        db::table("user_home_items")
+            .insert(values! {
+                user_id: user_id, home_item_id: widget, x: 300, y: 100, z: 1, placed: true,
+                theme: "default", created_at: now, updated_at: now,
+            })
+            .await?;
+    }
+
+    Ok(())
+}

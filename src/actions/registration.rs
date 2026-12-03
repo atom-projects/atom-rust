@@ -5,7 +5,7 @@ use laravel::str;
 use laravel::validation::invalid;
 use sha2::{Digest, Sha256};
 
-use crate::actions::passwords;
+use crate::actions::{homes, passwords};
 use crate::jobs::SendRegisteredUserWebhook;
 use crate::models::{Settings, User};
 use crate::support::currencies::{self, Currency};
@@ -180,7 +180,7 @@ async fn create_player(settings: &Settings, player: &NewPlayer<'_>, password: &P
     give_plus_role(&user).await?;
     create_plus_settings(settings, &user).await?;
     grant_starting_balances(settings, &user).await?;
-    create_default_home(&user).await?;
+    homes::create_default_home(user.id).await?;
 
     Ok(user)
 }
@@ -238,40 +238,6 @@ async fn grant_starting_balances(settings: &Settings, user: &User) -> laravel::R
         if amount > 0 {
             currencies::give(user, currency, amount).await?;
         }
-    }
-
-    Ok(())
-}
-
-async fn create_default_home(user: &User) -> laravel::Result<()> {
-    let background: Option<u64> = db::table("home_items")
-        .filter(col("type").eq("b"))
-        .order_by("id")
-        .value("id")
-        .await?;
-    let widget: Option<u64> = db::table("home_items")
-        .filter(col("type").eq("w") & col("name").eq("My Profile"))
-        .order_by("id")
-        .value("id")
-        .await?;
-    let now = laravel::now().timestamp();
-
-    if let Some(background) = background {
-        db::table("user_home_items")
-            .insert(values! {
-                user_id: user.id, home_item_id: background, x: 0, y: 0, z: 0, placed: true,
-                theme: None::<String>, created_at: now, updated_at: now,
-            })
-            .await?;
-    }
-
-    if let Some(widget) = widget {
-        db::table("user_home_items")
-            .insert(values! {
-                user_id: user.id, home_item_id: widget, x: 300, y: 100, z: 1, placed: true,
-                theme: "default", created_at: now, updated_at: now,
-            })
-            .await?;
     }
 
     Ok(())

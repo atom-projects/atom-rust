@@ -46,3 +46,10 @@ fn default_locales() -> Vec<String> {
         .map(String::from)
         .to_vec()
 }
+
+/// The site name that PHP Atom CMS reads as `habbo.site.default_name`.
+#[derive(Debug, Clone, Section)]
+pub struct Site {
+    #[env("APP_NAME", default = "Atom CMS")]
+    pub name: String,
+}

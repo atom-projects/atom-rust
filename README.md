@@ -21,13 +21,16 @@ laravel key:generate
 laravel dev
 ```
 
-Set `DATABASE_URL` in `.env` to your PlusEMU database first, then add the Atom tables:
+Set `DATABASE_URL` in `.env` to your PlusEMU database first, then add the Atom tables and the default content:
 
 ```sh
 laravel migrate
+laravel db:seed
 ```
 
-On a server, run the compiled binary instead: `./atom-rust migrate --force`. A database that PHP Atom CMS already set up only gets the migrations it does not have yet.
+On a server, run the compiled binary instead: `./atom-rust migrate --force` and `./atom-rust db:seed --force`. A database that PHP Atom CMS already set up only gets the migrations it does not have yet.
+
+`db:seed` adds the same default content as the PHP installer: settings, permissions, the shop, rules, help center pages, home items with their images, and an `Admin` player with a random password when no player has the top rank. You can run it again without getting duplicate rows. As in PHP, a second run resets the default shop categories, items and packages to their default values. To run one seeder, name it, for example `laravel db:seed housekeeping_permissions`. The seeders are in `database/seeders` and have the PHP seeder names in snake case.
 
 ## Production
 
