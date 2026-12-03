@@ -71,21 +71,30 @@ async fn staff_ids(settings: &Settings) -> laravel::Result<Vec<i32>> {
     };
 
     community_cache::remember(settings, community_cache::STAFF_IDS, async || {
+        // Reading the staff roles first lets the `role_id` index skip every player's role.
+        let roles: Vec<i32> = db::table("roles")
+            .filter(col("security_level").ge(min_rank))
+            .pluck("id")
+            .await?;
+
         db::table("user_roles")
-            .join("roles", col("roles.id").eq(col("user_roles.role_id")))
-            .filter(col("roles.security_level").ge(min_rank))
-            .filter(col("user_roles.expires_at").is_null() | db::raw!("user_roles.expires_at > UTC_TIMESTAMP(6)"))
+            .filter(col("role_id").is_in(&roles))
+            .filter(col("expires_at").is_null() | db::raw!("expires_at > UTC_TIMESTAMP(6)"))
             .distinct()
-            .pluck("user_roles.user_id")
+            .pluck("user_id")
             .await
     })
     .await
 }
 
 async fn top_credits(staff: &[i32]) -> laravel::Result<Ranking> {
-    db::table("users")
+    let players = || db::table("users").filter(col("id").is_not_in(staff));
+    if let Some(ranking) = top_by_index(players, "id", "credits").await? {
+        return Ok(ranking);
+    }
+
+    players()
         .select(("id", db::raw!("CAST(COALESCE(credits, 0) AS SIGNED)").alias("value")))
-        .filter(col("id").is_not_in(staff))
         .order_by(col("value").desc())
         .order_by("id")
         .limit(LIMIT)
@@ -94,6 +103,15 @@ async fn top_credits(staff: &[i32]) -> laravel::Result<Ranking> {
 }
 
 async fn top_currency(currency: i32, staff: &[i32]) -> laravel::Result<Ranking> {
+    // A player without a currency row has 0, so only a board full of positive balances can skip them.
+    let balances = || {
+        db::table("user_currencies")
+            .filter(col("type").eq(currency) & col("amount").gt(0) & col("user_id").is_not_in(staff))
+    };
+    if let Some(ranking) = top_by_index(balances, "user_id", "amount").await? {
+        return Ok(ranking);
+    }
+
     db::table("users")
         .left_join(
             "user_currencies",
@@ -112,17 +130,51 @@ async fn top_currency(currency: i32, staff: &[i32]) -> laravel::Result<Ranking> 
 }
 
 async fn top_statistic(column: &'static str, staff: &[i32]) -> laravel::Result<Ranking> {
-    db::table("user_statistics")
+    let players = || db::table("user_statistics").filter(col("id").is_not_in(staff));
+    if let Some(ranking) = top_by_index(players, "id", column).await? {
+        return Ok(ranking);
+    }
+
+    players()
         .select((
             "id",
             db::raw!(AssertSqlSafe(format!("CAST(`{column}` AS SIGNED)"))).alias("value"),
         ))
-        .filter(col("id").is_not_in(staff))
         .order_by(col(column).desc())
         .order_by("id")
         .limit(LIMIT)
         .get()
         .await
+}
+
+/// Ranks `rows` by `value`, then by `id`. It first reads the `LIMIT`-th value from the index on
+/// `value`, then only the rows at or above it, so a big hotel reads a few rows instead of all of
+/// them. `None` when there are fewer than `LIMIT` rows.
+async fn top_by_index(
+    rows: impl Fn() -> db::Builder,
+    id: &'static str,
+    value: &'static str,
+) -> laravel::Result<Option<Ranking>> {
+    let signed = || db::raw!(AssertSqlSafe(format!("CAST(`{value}` AS SIGNED)"))).alias("value");
+    let Some(lowest) = rows()
+        .select((signed(),))
+        .order_by(col(value).desc())
+        .offset(LIMIT - 1)
+        .value::<i64>("value")
+        .await?
+    else {
+        return Ok(None);
+    };
+
+    rows()
+        .select((id, signed()))
+        .filter(col(value).ge(lowest))
+        .order_by(col(value).desc())
+        .order_by(id)
+        .limit(LIMIT)
+        .get()
+        .await
+        .map(Some)
 }
 
 async fn users_in(rankings: [&Ranking; 6]) -> laravel::Result<HashMap<i32, User>> {
