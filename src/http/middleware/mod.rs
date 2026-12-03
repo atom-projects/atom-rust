@@ -2,6 +2,7 @@ mod api_errors;
 mod api_limit;
 mod find_retros;
 mod guest_only;
+mod installer;
 mod ip_reputation;
 
 use crate::models::{Ban, Settings, User};
@@ -19,6 +20,7 @@ use serde_json::json;
 pub use api_errors::api_error_codes;
 pub use api_limit::api_throttle;
 pub use guest_only::guest;
+pub use installer::{code_matches, installer_unlocked, is_unlocked, unlock};
 
 const DEFAULT_MAINTENANCE_RANK: u32 = 5;
 

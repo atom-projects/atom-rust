@@ -1,4 +1,5 @@
 mod inspire;
+mod install;
 mod paypal_reconcile;
 
 use laravel::schedule::{self, Schedule};

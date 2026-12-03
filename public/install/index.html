@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Set up your hotel - Atom CMS</title>
+  <link rel="stylesheet" href="/install/installer.css">
+  <script src="/install/installer.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="brand">
+      <span class="brand-mark" aria-hidden="true">A</span>
+      <span>Atom CMS setup</span>
+    </header>
+
+    <ol class="steps" id="steps" hidden>
+      <li data-step="hotel">Hotel</li>
+      <li data-step="theme">Theme</li>
+      <li data-step="owner">Owner</li>
+      <li data-step="players">Players</li>
+      <li data-step="done">Done</li>
+    </ol>
+
+    <section class="card" id="screen" aria-live="polite">
+      <p class="muted">Loading...</p>
+    </section>
+  </main>
+
+  <template id="tpl-unlock">
+    <h1>Welcome! Let's set up your hotel</h1>
+    <p class="lead">Enter the setup code. The <code>install</code> command printed it on your server, at the end of the setup link.</p>
+    <form data-form="unlock">
+      <label>Setup code
+        <input name="code" autocomplete="off" spellcheck="false" required autofocus>
+      </label>
+      <p class="error" data-error="code"></p>
+      <div class="actions"><button class="primary" type="submit">Start</button></div>
+    </form>
+  </template>
+
+  <template id="tpl-installed">
+    <h1>Your hotel is ready</h1>
+    <p class="lead">This hotel is already set up, so the installer is closed. You can change every setting in housekeeping.</p>
+    <div class="actions"><a class="button primary" href="/">Open the hotel</a></div>
+  </template>
+
+  <template id="tpl-hotel">
+    <h1>Name your hotel</h1>
+    <p class="lead">Players see this name on every page.</p>
+    <form data-form="hotel">
+      <label>Hotel name
+        <input name="hotel_name" maxlength="100" required autofocus>
+      </label>
+      <p class="error" data-error="hotel_name"></p>
+      <fieldset>
+        <legend>Default look</legend>
+        <div class="choices two">
+          <label class="choice"><input type="radio" name="cms_color_mode" value="light"><span class="swatch light"></span><strong>Light</strong></label>
+          <label class="choice"><input type="radio" name="cms_color_mode" value="dark"><span class="swatch dark"></span><strong>Dark</strong></label>
+        </div>
+      </fieldset>
+      <div class="actions"><button class="primary" type="submit">Continue</button></div>
+    </form>
+  </template>
+
+  <template id="tpl-theme">
+    <h1>Pick a theme</h1>
+    <p class="lead">Click a theme to select it, then confirm. You can change it later.</p>
+    <div class="themes" role="radiogroup" aria-label="Themes"></div>
+    <div class="build" hidden></div>
+    <div class="actions">
+      <button type="button" data-back>Back</button>
+      <button class="primary" type="button" data-confirm-theme disabled>Use this theme</button>
+    </div>
+  </template>
+
+  <template id="tpl-owner-claim">
+    <h1>Create your owner account</h1>
+    <p class="lead">This account gets the highest staff rank. Use it to log in to the hotel and to housekeeping.</p>
+    <form data-form="owner">
+      <label>Username
+        <input name="username" maxlength="125" autocomplete="username" required autofocus>
+      </label>
+      <p class="error" data-error="username"></p>
+      <label>Email
+        <input name="mail" type="email" maxlength="255" autocomplete="email" required>
+      </label>
+      <p class="error" data-error="mail"></p>
+      <div class="row">
+        <label>Password
+          <input name="password" type="password" autocomplete="new-password" required>
+        </label>
+        <label>Repeat the password
+          <input name="password_confirmation" type="password" autocomplete="new-password" required>
+        </label>
+      </div>
+      <p class="hint">At least 12 characters, with upper and lower case letters, a number and a symbol.</p>
+      <p class="error" data-error="password"></p>
+      <div class="actions">
+        <button type="button" data-back>Back</button>
+        <button class="primary" type="submit">Continue</button>
+      </div>
+    </form>
+  </template>
+
+  <template id="tpl-owner-exists">
+    <h1>Your owner account</h1>
+    <p class="lead">Your hotel already has a top staff member: <strong data-owner></strong>. Log in with that account after the setup.</p>
+    <div class="actions">
+      <button type="button" data-back>Back</button>
+      <button class="primary" type="button" data-next>Continue</button>
+    </div>
+  </template>
+
+  <template id="tpl-players">
+    <h1>Welcome new players</h1>
+    <p class="lead">What new players start with. The defaults work well for most hotels.</p>
+    <form data-form="players">
+      <label class="toggle"><input type="checkbox" name="registration_open"> <span>Anyone can create an account</span></label>
+      <div class="row four">
+        <label>Credits <input name="start_credits" type="number" min="0" required></label>
+        <label>Duckets <input name="start_duckets" type="number" min="0" required></label>
+        <label>Diamonds <input name="start_diamonds" type="number" min="0" required></label>
+        <label>Accounts per IP <input name="max_accounts_per_ip" type="number" min="0" required></label>
+      </div>
+      <p class="error" data-error="players"></p>
+      <div class="actions">
+        <button type="button" data-back>Back</button>
+        <button class="primary" type="submit">Finish setup</button>
+      </div>
+    </form>
+  </template>
+
+  <template id="tpl-done">
+    <div class="done-mark" aria-hidden="true">&#10003;</div>
+    <h1>Your hotel is ready!</h1>
+    <p class="lead">The setup is finished and the installer is now closed. You can change every setting in housekeeping.</p>
+    <div class="build" hidden></div>
+    <div class="actions center"><a class="button primary" data-hotel-link href="/">Open the hotel</a></div>
+  </template>
+</body>
+</html>

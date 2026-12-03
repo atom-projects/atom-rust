@@ -3,6 +3,7 @@ pub mod articles;
 pub mod currencies;
 pub mod drawn_badges;
 pub mod homes;
+pub mod installation;
 pub mod logos;
 pub mod passwords;
 pub mod paypal;

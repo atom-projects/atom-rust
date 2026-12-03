@@ -4,10 +4,11 @@ use laravel::prelude::*;
 use laravel::url;
 use serde::Serialize;
 
+use crate::actions::installation;
 use crate::config::hotel::{Captcha as CaptchaKeys, Clients as ClientSwitches, Localization, Reactions};
 use crate::config::paypal::Paypal;
 use crate::models::{Settings, User, WebsiteLanguage};
-use crate::support::{Data, installation, locale, permissions};
+use crate::support::{Data, locale, permissions};
 
 const FEATURES: [&str; 1] = ["rare-values"];
 
