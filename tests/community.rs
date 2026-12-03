@@ -300,6 +300,59 @@ async fn leaderboards_rank_players_and_leave_out_staff(app: Application) -> lara
 }
 
 #[laravel::test]
+async fn a_full_leaderboard_breaks_ties_by_the_oldest_player(app: Application) -> laravel::Result<()> {
+    set_setting("min_staff_rank", "5").await?;
+    let values = [50, 40, 40, 30, 30, 30, 20, 10, 10, 10, 10];
+    let mut players = Vec::new();
+    for value in values {
+        let player = User::factory().create().credits(value).await?;
+        db::table("user_currencies")
+            .insert([
+                db::values! { user_id: player.id, type: 0, amount: value },
+                db::values! { user_id: player.id, type: 5, amount: value },
+            ])
+            .await?;
+        db::table("user_statistics")
+            .insert(db::values! { id: player.id, OnlineTime: value, Respect: value, AchievementScore: value })
+            .await?;
+        players.push(player);
+    }
+    let staff = User::factory().ranked(5u32).create().credits(99999).await?;
+    db::table("user_currencies")
+        .insert([
+            db::values! { user_id: staff.id, type: 0, amount: 99999 },
+            db::values! { user_id: staff.id, type: 5, amount: 99999 },
+        ])
+        .await?;
+    db::table("user_statistics")
+        .insert(db::values! { id: staff.id, OnlineTime: 99999, Respect: 99999, AchievementScore: 99999 })
+        .await?;
+    let viewer = User::factory().create().credits(0).await?;
+
+    let expected: Vec<_> = players[..9]
+        .iter()
+        .zip(values)
+        .map(|(player, value)| json!({ "user": { "id": player.id }, "value": value }))
+        .collect();
+    let response = app.get(route!(leaderboards::index)?).acting_as(&viewer).await;
+    response.assert_ok();
+    for board in [
+        "credits",
+        "duckets",
+        "diamonds",
+        "mostOnline",
+        "respectsReceived",
+        "achievementScores",
+    ] {
+        response
+            .assert_json_count_at(&format!("data.{board}"), 9)
+            .assert_json(json!({ "data": { board: expected } }));
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn leaderboards_keep_the_staff_list_for_the_cache_timer(app: Application) -> laravel::Result<()> {
     set_setting("min_staff_rank", "5").await?;
     set_setting("enable_caching", "1").await?;
