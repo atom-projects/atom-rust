@@ -53,6 +53,76 @@
       });
     }
     screen.querySelector("[autofocus]")?.focus();
+    screen.querySelector("[data-confetti]")?.addEventListener("click", confetti);
+    if (name === "installed" || name === "done") confetti();
+  }
+
+  function confetti() {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const canvas = document.createElement("canvas");
+    canvas.className = "confetti";
+    document.body.append(canvas);
+    const context = canvas.getContext("2d");
+    const ratio = window.devicePixelRatio || 1;
+    const width = innerWidth;
+    const height = innerHeight;
+    canvas.width = width * ratio;
+    canvas.height = height * ratio;
+    context.scale(ratio, ratio);
+
+    const colors = ["#ac93da", "#957cc3", "#e4d2ff", "#eab308", "#fde047", "#f472b6", "#34d399", "#60a5fa"];
+    const pieces = [];
+    const burst = (x, angle, count) => {
+      for (let i = 0; i < count; i++) {
+        const spread = angle + (Math.random() - 0.5) * 0.9;
+        const speed = 9 + Math.random() * 11;
+        pieces.push({
+          x, y: height + 10,
+          vx: Math.cos(spread) * speed, vy: -Math.sin(spread) * speed * 1.35,
+          size: 6 + Math.random() * 7, spin: Math.random() * 6, turn: (Math.random() - 0.5) * 0.3,
+          wobble: Math.random() * 6, color: colors[i % colors.length], round: Math.random() < 0.3, life: 0,
+        });
+      }
+    };
+    burst(0, Math.PI / 3, 110);
+    burst(width, (Math.PI * 2) / 3, 110);
+    for (let i = 0; i < 70; i++) {
+      pieces.push({
+        x: Math.random() * width, y: -20 - Math.random() * height * 0.6, vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 2,
+        size: 6 + Math.random() * 6, spin: Math.random() * 6, turn: (Math.random() - 0.5) * 0.2,
+        wobble: Math.random() * 6, color: colors[i % colors.length], round: Math.random() < 0.3, life: 0,
+      });
+    }
+
+    const started = performance.now();
+    const frame = (now) => {
+      const fade = Math.max(0, 1 - (now - started - 3500) / 1500);
+      context.clearRect(0, 0, width, height);
+      for (const piece of pieces) {
+        piece.life += 1;
+        piece.vx *= 0.985;
+        piece.vy = piece.vy * 0.985 + 0.32;
+        piece.x += piece.vx + Math.sin((piece.life + piece.wobble * 10) / 12) * 0.8;
+        piece.y += piece.vy;
+        piece.spin += piece.turn;
+        context.save();
+        context.globalAlpha = fade;
+        context.translate(piece.x, piece.y);
+        context.rotate(piece.spin);
+        context.fillStyle = piece.color;
+        if (piece.round) {
+          context.beginPath();
+          context.arc(0, 0, piece.size / 2.4, 0, Math.PI * 2);
+          context.fill();
+        } else {
+          context.fillRect(-piece.size / 2, -piece.size / 4, piece.size, (piece.size / 2) * Math.abs(Math.cos(piece.life / 8)) + 1);
+        }
+        context.restore();
+      }
+      if (fade > 0) requestAnimationFrame(frame);
+      else canvas.remove();
+    };
+    requestAnimationFrame(frame);
   }
 
   function showErrors(form, error) {

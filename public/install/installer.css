@@ -288,21 +288,47 @@ button.busy::after {
   overflow: auto;
 }
 
-.done { text-align: center; }
-.done-mark {
-  display: grid;
-  place-items: center;
-  width: 72px;
-  height: 72px;
-  margin: 8px auto 0;
-  border: 2px solid var(--accent-border);
-  border-radius: 50%;
-  background: var(--accent);
-  color: #fff;
-  font-size: 34px;
-  font-weight: 700;
+/* The finished screens: centered, with a glowing badge and confetti. */
+.main:has(.celebrate) { display: grid; place-items: center; min-height: calc(100vh - 150px); }
+.celebrate {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  padding: 44px 32px 32px;
+  text-align: center;
+  border-radius: 16px;
+  background: radial-gradient(120% 80% at 50% 0%, rgba(149, 124, 195, 0.28), transparent 60%), var(--panel);
+  box-shadow: 0 0 0 1px rgba(178, 157, 214, 0.25), 0 24px 60px rgba(0, 0, 0, 0.45);
+  animation: rise 0.6s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
-.done .build { text-align: left; }
+.celebrate h1 { margin: 6px 0 10px; font-size: 38px; font-weight: 700; }
+.celebrate .eyebrow { color: var(--lilac); font-size: 13px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+.celebrate .lead { max-width: 420px; margin: 0 auto; color: var(--muted); font-size: 17px; }
+.celebrate .build { text-align: left; }
+.celebrate .actions { margin-top: 26px; }
+.button.big { min-width: 220px; padding: 13px 28px; font-size: 18px; font-weight: 700; color: #1c1917; box-shadow: 0 8px 24px rgba(234, 179, 8, 0.35); }
+.button.big:hover { transform: translateY(-2px); }
+
+.hotel-art {
+  display: block;
+  width: calc(100% + 64px);
+  min-width: 0;
+  height: 300px;
+  margin: -44px -32px 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  background: url("/install/art/hotel.png") calc(50% - 96px) 8px / auto no-repeat;
+  image-rendering: pixelated;
+  -webkit-mask-image: radial-gradient(ellipse 165px 205px at 50% 32%, black 50%, transparent 100%);
+  mask-image: radial-gradient(ellipse 165px 205px at 50% 32%, black 50%, transparent 100%);
+  animation: rise 0.8s 0.1s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.hotel-art:hover { filter: brightness(1.08); transform: none; }
+
+.confetti { position: fixed; inset: 0; z-index: 10; width: 100%; height: 100%; pointer-events: none; }
+
+@keyframes rise { from { opacity: 0; transform: translateY(24px) scale(0.97); } }
 
 .footer { padding: 24px 0; background: #1c1f29; color: var(--muted); font-size: 14px; font-weight: 600; text-align: center; }
 
@@ -322,6 +348,15 @@ button.busy::after {
 }
 
 @media (max-width: 640px) {
+  .celebrate { padding: 36px 20px 24px; }
+  .hotel-art {
+    width: calc(100% + 40px);
+    height: 240px;
+    margin: -36px -20px 4px;
+    -webkit-mask-image: radial-gradient(ellipse 150px 160px at 50% 34%, black 50%, transparent 100%);
+    mask-image: radial-gradient(ellipse 150px 160px at 50% 34%, black 50%, transparent 100%);
+  }
+  .celebrate h1 { font-size: 30px; }
   .row, .row.four, .choices.two { grid-template-columns: 1fr; }
   h1 { font-size: 26px; }
 }
