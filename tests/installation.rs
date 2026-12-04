@@ -80,7 +80,7 @@ async fn the_installer_shows_nothing_until_the_setup_code_is_entered(app: Applic
     app.get("/api/install")
         .await
         .assert_ok()
-        .assert_exact_json(json!({ "data": { "installed": false, "unlocked": false } }));
+        .assert_exact_json(json!({ "data": { "installed": false, "unlocked": false, "in_progress": false } }));
     app.put("/api/install/settings")
         .json(json!({ "hotel_name": "Habbo" }))
         .await
@@ -328,7 +328,7 @@ async fn finishing_the_installation_opens_the_hotel_and_closes_the_installer(app
     app.get("/api/install")
         .with_session(unlocked(&code))
         .await
-        .assert_exact_json(json!({ "data": { "installed": true, "unlocked": false } }));
+        .assert_exact_json(json!({ "data": { "installed": true, "unlocked": false, "in_progress": false } }));
     app.put("/api/install/settings")
         .with_session(unlocked(&code))
         .json(json!({ "hotel_name": "Habbo" }))
@@ -376,6 +376,81 @@ async fn only_one_theme_build_runs_at_a_time(app: Application) -> laravel::Resul
         .assert_status(409);
 
     assert_eq!(setting("theme").await?.as_deref(), Some("dusk"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn other_addresses_only_see_that_the_hotel_is_being_installed(app: Application) -> laravel::Result<()> {
+    let code = seeded_hotel(&app).await?;
+    app.post("/api/install/unlock")
+        .with_ip([10, 0, 0, 1])
+        .json(json!({ "code": code }))
+        .await
+        .assert_no_content();
+
+    app.get("/api/install")
+        .with_ip([10, 0, 0, 2])
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({ "data": { "installed": false, "unlocked": false, "in_progress": true } }));
+    app.post("/api/install/unlock")
+        .with_ip([10, 0, 0, 2])
+        .json(json!({ "code": code }))
+        .await
+        .assert_status(403);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unlocked_session_does_not_work_from_another_address(app: Application) -> laravel::Result<()> {
+    let code = seeded_hotel(&app).await?;
+    let response = app
+        .post("/api/install/unlock")
+        .with_ip([10, 0, 0, 1])
+        .json(json!({ "code": code }))
+        .await;
+
+    app.put("/api/install/settings")
+        .with_ip([10, 0, 0, 2])
+        .with_cookies_from(&response)
+        .json(json!({ "hotel_name": "Habbo" }))
+        .await
+        .assert_status(403);
+    app.get("/api/install")
+        .with_ip([10, 0, 0, 2])
+        .with_cookies_from(&response)
+        .await
+        .assert_json_path("data.unlocked", false)
+        .assert_json_path("data.in_progress", true);
+    app.get("/api/install")
+        .with_ip([10, 0, 0, 1])
+        .with_cookies_from(&response)
+        .await
+        .assert_json_path("data.unlocked", true)
+        .assert_json_path("data.in_progress", false);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_new_setup_code_lets_another_address_take_over(app: Application) -> laravel::Result<()> {
+    let code = seeded_hotel(&app).await?;
+    app.post("/api/install/unlock")
+        .with_ip([10, 0, 0, 1])
+        .json(json!({ "code": code }))
+        .await
+        .assert_no_content();
+    let _processes = process::fake();
+    app.command("install").await.assert_successful();
+
+    let code = installation::setup_code().await?;
+    app.post("/api/install/unlock")
+        .with_ip([10, 0, 0, 2])
+        .json(json!({ "code": code }))
+        .await
+        .assert_no_content();
 
     Ok(())
 }

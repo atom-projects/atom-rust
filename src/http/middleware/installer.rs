@@ -6,16 +6,17 @@ use crate::actions::installation;
 
 const SESSION_KEY: &str = "installer.code";
 
-/// Lets a request through only while the hotel is not installed and the session holds the current setup code.
+/// Lets a request through only while the hotel is not installed, the session holds the current setup code
+/// and the request comes from the address that entered it.
 #[middleware]
 pub async fn installer_unlocked(session: Session, request: Request, next: Next) -> laravel::Result<Response> {
-    laravel::abort_unless(is_unlocked(&session).await?, 403)?;
+    laravel::abort_unless(is_unlocked(&session, &request.ip().to_string()).await?, 403)?;
 
     Ok(next.run(request).await)
 }
 
-pub async fn is_unlocked(session: &Session) -> laravel::Result<bool> {
-    if installation::is_complete().await? {
+pub async fn is_unlocked(session: &Session, ip: &str) -> laravel::Result<bool> {
+    if installation::is_complete().await? || installation::claimed_by_another(ip).await? {
         return Ok(false);
     }
 

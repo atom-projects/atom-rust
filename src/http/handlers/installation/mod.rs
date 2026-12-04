@@ -19,6 +19,7 @@ use crate::support::Data;
 pub struct Installer {
     installed: bool,
     unlocked: bool,
+    in_progress: bool,
     #[serde(flatten)]
     details: Option<Details>,
 }
@@ -45,13 +46,15 @@ pub struct Owner {
     claimable: bool,
 }
 
-pub async fn show(session: Session) -> laravel::Result<Json<Data<Installer>>> {
+pub async fn show(session: Session, request: Request) -> laravel::Result<Json<Data<Installer>>> {
+    let ip = request.ip().to_string();
     let installed = installation::is_complete().await?;
-    let unlocked = is_unlocked(&session).await?;
+    let unlocked = is_unlocked(&session, &ip).await?;
 
     Ok(Json(Data::new(Installer {
         installed,
         unlocked,
+        in_progress: !installed && installation::claimed_by_another(&ip).await?,
         details: if unlocked { Some(details().await?) } else { None },
     })))
 }
