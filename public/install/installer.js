@@ -170,6 +170,11 @@
     const code = new URLSearchParams(location.search).get("code");
     await load();
     if (state.installed) return show("installed");
+    if (state.in_progress) {
+      show("in-progress");
+      screen.querySelector("[data-reload]").addEventListener("click", () => location.reload());
+      return;
+    }
     if (!state.unlocked && code) {
       try {
         await api("POST", "/unlock", { code });

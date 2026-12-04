@@ -42,6 +42,21 @@ pub async fn is_complete() -> laravel::Result<bool> {
         .await
 }
 
+/// The address that entered the setup code first. PHP Atom CMS keeps it in the same row.
+pub async fn setup_address() -> laravel::Result<Option<String>> {
+    let address: Option<Option<String>> = db::table("website_installation")
+        .order_by("id")
+        .value("user_ip")
+        .await?;
+
+    Ok(address.flatten())
+}
+
+/// True when another address has already entered the setup code.
+pub async fn claimed_by_another(ip: &str) -> laravel::Result<bool> {
+    Ok(setup_address().await?.is_some_and(|address| address != ip))
+}
+
 /// The code that unlocks the web installer. PHP Atom CMS keeps it in the same row.
 pub async fn setup_code() -> laravel::Result<String> {
     let code: Option<Option<String>> = db::table("website_installation")
@@ -65,7 +80,7 @@ pub async fn new_setup_code() -> laravel::Result<String> {
         Some(id) => {
             db::table("website_installation")
                 .filter(col("id").eq(id))
-                .update(values! { installation_key: code.as_str(), updated_at: now })
+                .update(values! { installation_key: code.as_str(), user_ip: None::<String>, updated_at: now })
                 .await?;
         }
         None => {
