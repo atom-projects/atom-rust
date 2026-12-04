@@ -7,6 +7,9 @@ use serde::Serialize;
 use crate::models::{HomeItem, PublicUser, User, UserHomeItem, UserHomeMessage, UserHomeRating};
 use crate::support::Data;
 
+/// The guestbook is public and has no pages, so it shows only the newest messages.
+const GUESTBOOK_MESSAGES: u64 = 50;
+
 #[derive(Serialize)]
 pub struct Widget {
     id: u64,
@@ -174,6 +177,7 @@ async fn guestbook(user: &User) -> laravel::Result<Vec<GuestbookMessage>> {
         .with(UserHomeMessage::user)
         .order_by(UserHomeMessage::created_at.desc())
         .order_by(UserHomeMessage::id.desc())
+        .limit(GUESTBOOK_MESSAGES)
         .get()
         .await?;
 

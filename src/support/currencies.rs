@@ -41,6 +41,34 @@ pub async fn balance(user_id: i32, currency: Currency) -> laravel::Result<i64> {
     Ok(amount.flatten().map_or(0, i64::from))
 }
 
+/// The player's duckets, diamonds and points, read in one query.
+pub async fn activity_points(user_id: i32) -> laravel::Result<ActivityPoints> {
+    let kinds = [Currency::Duckets, Currency::Diamonds, Currency::Points].map(Currency::plus_type);
+    let rows: Vec<(i32, Option<i32>)> = db::table("user_currencies")
+        .select(["type", "amount"])
+        .filter(col("user_id").eq(user_id) & col("type").is_in(kinds.into_iter().flatten().collect::<Vec<_>>()))
+        .get()
+        .await?;
+    let amount = |currency: Currency| {
+        rows.iter()
+            .find(|(kind, _)| Some(*kind) == currency.plus_type())
+            .and_then(|(_, amount)| *amount)
+            .map_or(0, i64::from)
+    };
+
+    Ok(ActivityPoints {
+        duckets: amount(Currency::Duckets),
+        diamonds: amount(Currency::Diamonds),
+        points: amount(Currency::Points),
+    })
+}
+
+pub struct ActivityPoints {
+    pub duckets: i64,
+    pub diamonds: i64,
+    pub points: i64,
+}
+
 pub async fn give(user: &User, currency: Currency, amount: i32) -> laravel::Result<()> {
     if amount == 0 {
         return Ok(());

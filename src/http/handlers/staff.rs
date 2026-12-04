@@ -2,7 +2,7 @@ use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::models::{PublicUser, Role, Settings, User, UserRole};
-use crate::support::{Data, community_cache};
+use crate::support::{Data, community_cache, permissions};
 
 const STAFF_BACKGROUND: &str = "staff-bg.png";
 
@@ -20,7 +20,7 @@ pub struct StaffPosition {
 pub async fn index(Authenticated(viewer): Authenticated<User>) -> laravel::Result<Json<Data<Vec<StaffPosition>>>> {
     let settings = Settings::load().await?;
     let include_hidden =
-        i64::from(viewer.current_rank().await?) >= setting_number(&settings, "min_rank_to_see_hidden_staff");
+        i64::from(permissions::rank(&viewer).await?) >= setting_number(&settings, "min_rank_to_see_hidden_staff");
     let key = if include_hidden {
         community_cache::STAFF_POSITIONS_PRIVILEGED
     } else {

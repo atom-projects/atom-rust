@@ -7,7 +7,7 @@ use laravel::time::Timestamp;
 use laravel::url;
 use serde::Serialize;
 
-use crate::models::{Article, ArticleReaction, PublicUser, User};
+use crate::models::{Article, PublicUser, User};
 use crate::support::resource_collection::ResourceCollection;
 
 #[derive(Serialize)]
@@ -54,27 +54,17 @@ pub async fn index() -> laravel::Result<Json<ResourceCollection<ArticleResource>
 pub async fn show(auth: Auth<User>, mut article: Article) -> laravel::Result<Json<ArticlePage>> {
     laravel::abort_if(article.is_trashed(), 404)?;
 
-    article
-        .load((
-            Article::user,
-            Article::reactions
-                .query(|reactions| reactions.order_by(ArticleReaction::id))
-                .with(ArticleReaction::user),
-        ))
-        .await?;
+    article.load(Article::user).await?;
     let viewer = auth.user().await?;
 
     let mut reaction_users: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut my_reactions = Vec::new();
-    for reaction in article.reactions.iter() {
-        reaction_users
-            .entry(reaction.reaction.clone())
-            .or_default()
-            .push(reaction.user.username.clone());
-
-        if viewer.as_ref().is_some_and(|viewer| viewer.id == reaction.user_id) {
-            my_reactions.push(reaction.reaction.clone());
+    for (reaction, user_id, username) in reactions(&article).await? {
+        if viewer.as_ref().is_some_and(|viewer| viewer.id == user_id) {
+            my_reactions.push(reaction.clone());
         }
+
+        reaction_users.entry(reaction).or_default().push(username);
     }
 
     Ok(Json(ArticlePage {
@@ -88,6 +78,25 @@ pub async fn show(auth: Auth<User>, mut article: Article) -> laravel::Result<Jso
         my_reactions,
         data: ArticleResource::from(article),
     }))
+}
+
+/// Each active reaction with the reacting player's ID and username, oldest first. A popular article has
+/// thousands, so this reads only these three columns instead of every player's full row.
+async fn reactions(article: &Article) -> laravel::Result<Vec<(String, i32, String)>> {
+    db::table("website_article_reactions")
+        .join("users", col("users.id").eq(col("website_article_reactions.user_id")))
+        .select([
+            "website_article_reactions.reaction",
+            "website_article_reactions.user_id",
+            "users.username",
+        ])
+        .filter(
+            col("website_article_reactions.article_id").eq(article.id)
+                & col("website_article_reactions.active").eq(true),
+        )
+        .order_by(col("website_article_reactions.id"))
+        .get()
+        .await
 }
 
 async fn author_display(article: &Article) -> laravel::Result<AuthorDisplay> {

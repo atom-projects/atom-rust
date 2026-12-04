@@ -11,7 +11,7 @@ use crate::config::account::Account as AccountConfig;
 use crate::http::integration;
 use crate::models::{PublicUser, Settings, User};
 use crate::rules::{CurrentPassword, UsernameFormat, Wordfilter, with_captcha};
-use crate::support::currencies::{self, Currency};
+use crate::support::currencies;
 use crate::support::{Data, permissions, php_values};
 
 const ONLINE_FRIENDS_SHOWN: u64 = 10;
@@ -100,16 +100,17 @@ pub async fn show(
 ) -> laravel::Result<Json<Data<Account>>> {
     let settings = Settings::load().await?;
     let referrals_total = referrals_total(&user).await?;
+    let activity_points = currencies::activity_points(user.id).await?;
     let referral_threshold = php_values::int(Some(settings.get("referrals_needed").unwrap_or("5")));
 
     Ok(Json(Data::new(Account {
         user: PublicUser::from(&user),
         mail: user.mail.clone(),
         balances: Balances {
-            credits: currencies::balance(user.id, Currency::Credits).await?,
-            duckets: currencies::balance(user.id, Currency::Duckets).await?,
-            diamonds: currencies::balance(user.id, Currency::Diamonds).await?,
-            points: currencies::balance(user.id, Currency::Points).await?,
+            credits: user.credits.map_or(0, i64::from),
+            duckets: activity_points.duckets,
+            diamonds: activity_points.diamonds,
+            points: activity_points.points,
         },
         website_balance: Money {
             amount_minor: user.website_balance,
@@ -161,6 +162,9 @@ async fn online_friends(user: &User) -> laravel::Result<Vec<OnlineFriend>> {
         .into_iter()
         .map(|(one, two)| if one == user.id { two } else { one })
         .collect();
+    if friend_ids.is_empty() {
+        return Ok(Vec::new());
+    }
 
     let friends = User::query()
         .filter(User::id.is_in(friend_ids) & User::online.eq(true))

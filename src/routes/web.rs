@@ -1,4 +1,5 @@
 use laravel::auth::Authenticate;
+use laravel::http::middleware::Throttle;
 use laravel::prelude::*;
 
 use crate::http::handlers::{account, bootstrap, csrf_cookies, fallback, sessions, two_factor_challenges};
@@ -6,7 +7,9 @@ use crate::http::middleware::{check_ban, force_staff_two_factor, guest, maintena
 use crate::routes;
 
 pub fn routes(route: &mut Router) {
-    route.post("/login", sessions::store).middleware((guest, check_ban));
+    route
+        .post("/login", sessions::store)
+        .middleware((guest, check_ban, Throttle::per_minute(30).bucket("login")));
     route.post("/logout", sessions::destroy).middleware(Authenticate);
     route
         .post("/two-factor-challenge", two_factor_challenges::store)

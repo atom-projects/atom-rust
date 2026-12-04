@@ -10,6 +10,7 @@ use crate::support::money::Currency;
 const LOGOUT_FIRST: &str = "Please logout before purchasing a package";
 const NOT_GIFTABLE: &str = "This package is not giftable";
 const NO_LONGER_AVAILABLE: &str = "This package is no longer available";
+const DISCONNECT_NOTICE: &str = "You are being disconnected so your package can be delivered safely. Please wait for the purchase to finish before reconnecting.";
 
 #[derive(Serialize)]
 pub struct Receipt {
@@ -119,12 +120,10 @@ async fn disconnect(recipient: User) -> laravel::Result<User> {
         return Ok(recipient);
     }
 
-    let alerted = rcon::alert_user(
-        recipient.id,
-        "You are being disconnected so your package can be delivered safely. Please wait for the purchase to finish before reconnecting.",
-    )
-    .await;
-    if alerted.is_err() || rcon::disconnect_user(recipient.id).await.is_err() {
+    // The purchase runs inside a transaction, and the player must be gone before it checks again, so these go out now.
+    let user_id = recipient.id.to_string();
+    let alerted = send_now("alert_user", vec![user_id.clone(), DISCONNECT_NOTICE.to_owned()]).await;
+    if !alerted || !send_now("disconnect_user", vec![user_id]).await {
         return Err(rejected(LOGOUT_FIRST));
     }
 
@@ -134,6 +133,12 @@ async fn disconnect(recipient: User) -> laravel::Result<User> {
     }
 
     Ok(recipient)
+}
+
+async fn send_now(command: &str, parameters: Vec<String>) -> bool {
+    rcon::send_command(command, parameters)
+        .await
+        .is_ok_and(|response| response.is_successful())
 }
 
 // Locking both users and the package serializes the balance, limit and stock checks...

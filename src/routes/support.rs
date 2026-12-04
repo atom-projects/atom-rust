@@ -14,14 +14,14 @@ pub fn routes(route: &mut Router) {
             route.get("/tickets", tickets::index);
             route
                 .post("/tickets", tickets::store)
-                .middleware(Throttle::per_minute(10));
+                .middleware(Throttle::per_minute(10).bucket("tickets"));
             route.get("/tickets/{ticket}", tickets::show);
             route.put("/tickets/{ticket}", tickets::update);
             route.delete("/tickets/{ticket}", tickets::destroy);
             route.post("/tickets/{ticket}/toggle-status", ticket_statuses::store);
             route
                 .post("/tickets/{ticket}/replies", ticket_replies::store)
-                .middleware(Throttle::per_minute(10));
+                .middleware(Throttle::per_minute(10).bucket("ticket-replies"));
             route.delete("/replies/{ticket_reply}", ticket_replies::destroy);
         });
 }

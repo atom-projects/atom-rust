@@ -5,6 +5,7 @@ use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::prelude::*;
 
 use crate::models::User;
+use crate::support::permissions;
 
 const CACHE_KEY: &str = "settings:website";
 
@@ -59,7 +60,7 @@ impl Settings {
             return Ok(false);
         }
 
-        Ok(user.current_rank().await? >= self.number("min_staff_rank"))
+        Ok(permissions::rank(user).await? >= self.number("min_staff_rank"))
     }
 }
 

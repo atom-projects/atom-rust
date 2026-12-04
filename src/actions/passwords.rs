@@ -1,3 +1,6 @@
+use std::num::NonZeroUsize;
+use std::sync::LazyLock;
+
 use argon2::password_hash::SaltString;
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, PasswordVerifier, Version};
 use constant_time_eq::constant_time_eq;
@@ -6,6 +9,7 @@ use laravel::hash::{self, Password, PasswordHash};
 use laravel::model::update;
 use laravel::{str, task};
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 
 use crate::models::User;
 
@@ -19,9 +23,13 @@ const UNKNOWN_USER_HASH: &str =
     "$argon2id$v=19$m=65536,t=4,p=1$c1gwUlBtd0Z6RlJ1YTlpMw$LCUDNjlgS3Om6aJIhyXQ3qMSuTnin3Q0DBrt7oVHcj0";
 const PLUS_TOKEN_TABLES: [&str; 3] = ["user_access_tokens", "user_remember_tokens", "user_sessions"];
 
-/// Finds the player and checks the password as PHP `PasswordVerifier` does.
-pub async fn attempt(username: &str, password: &Password) -> laravel::Result<Option<User>> {
-    let Some(user) = User::first_where(User::username.eq(username)).await? else {
+/// Each argon2 run holds 64 MiB, so at most one per processor core runs at a time.
+static ARGON2_SLOTS: LazyLock<Semaphore> =
+    LazyLock::new(|| Semaphore::new(std::thread::available_parallelism().map_or(4, NonZeroUsize::get)));
+
+/// Checks the password of the player a login named, as PHP `PasswordVerifier` does.
+pub async fn attempt(user: Option<User>, password: &Password) -> laravel::Result<Option<User>> {
+    let Some(user) = user else {
         matches(UNKNOWN_USER_HASH, password.as_str()).await;
 
         return Ok(None);
@@ -58,7 +66,7 @@ pub async fn matches(stored: &str, password: &str) -> bool {
         _ if stored.starts_with("$argon2") => {
             let (stored, password) = (stored.to_owned(), password.to_owned());
 
-            task::spawn_blocking(move || argon2_matches(&stored, &password))
+            run_argon2(move || argon2_matches(&stored, &password))
                 .await
                 .unwrap_or(false)
         }
@@ -70,7 +78,7 @@ pub async fn matches(stored: &str, password: &str) -> bool {
 pub async fn make(password: &Password) -> laravel::Result<PasswordHash> {
     let password = password.as_str().to_owned();
 
-    task::spawn_blocking(move || {
+    run_argon2(move || {
         let salt = SaltString::encode_b64(&rand::random::<[u8; 16]>())
             .map_err(|error| laravel::Error::msg(error.to_string()))?;
         let hash = argon2id()
@@ -128,6 +136,15 @@ async fn store(user: &User, password: &Password) -> laravel::Result<User> {
     update!(user { password: password }).await?;
 
     Ok(user)
+}
+
+async fn run_argon2<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> laravel::Result<T> {
+    let _slot = ARGON2_SLOTS
+        .acquire()
+        .await
+        .map_err(|error| laravel::Error::msg(error.to_string()))?;
+
+    Ok(task::spawn_blocking(work).await?)
 }
 
 fn argon2id() -> Argon2<'static> {

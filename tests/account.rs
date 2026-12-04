@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use app::actions::{passwords, two_factor};
 use app::http::handlers::{
     account, account_passwords, account_sessions, password_confirmations, referral_claims, sessions,
@@ -88,6 +91,29 @@ async fn is_new_hash_of(stored: &str, password: &str) -> bool {
 
 async fn fresh(player: &User) -> laravel::Result<User> {
     User::find_or_fail(player.id).await
+}
+
+fn count_queries() -> Arc<AtomicUsize> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&count);
+    db::listen(move |_| {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+
+    count
+}
+
+#[laravel::test]
+async fn the_account_page_reads_each_value_once(app: Application) -> laravel::Result<()> {
+    let player = User::factory().ranked(1_u32).create().await?;
+    app.get(route!(account::show)?).acting_as(&player).await.assert_ok();
+
+    let queries = count_queries();
+    app.get(route!(account::show)?).acting_as(&player).await.assert_ok();
+
+    assert_eq!(queries.load(Ordering::SeqCst), 3);
+
+    Ok(())
 }
 
 #[laravel::test]
@@ -331,6 +357,28 @@ async fn a_wrong_password_is_not_confirmed(app: Application) -> laravel::Result<
     Ok(())
 }
 
+#[laravel::test]
+async fn password_confirmations_are_throttled(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+
+    for _ in 0..5 {
+        app.post(route!(password_confirmations::store)?)
+            .acting_as(&player)
+            .json(json!({ "password": "wrong" }))
+            .await
+            .assert_unprocessable();
+    }
+
+    app.post(route!(password_confirmations::store)?)
+        .acting_as(&player)
+        .json(json!({ "password": "password" }))
+        .await
+        .assert_too_many_requests()
+        .assert_session_missing("auth.password_confirmed_at");
+
+    Ok(())
+}
+
 const PHP_ARGON2ID: &str =
     "$argon2id$v=19$m=65536,t=4,p=1$ZGIzRlo2eUllLkRvN09QRQ$nOfM0PNzoGlYy4SK0XCt8pGpun6sSmEWWyOUYZV74sA";
 const PHP_BCRYPT: &str = "$2y$10$H2RifLjFDxyl7DLo4aqV7OpE54Vi6mHGR54a/Xx9ItbSyXWy/2MwO";
@@ -435,21 +483,6 @@ async fn the_confirmation_status_takes_a_window_in_seconds(app: Application) -> 
             .json(json!({}))
             .await
             .assert_exact_json(json!({ "confirmed": confirmed }));
-    }
-
-    Ok(())
-}
-
-#[laravel::test]
-async fn password_confirmation_is_not_throttled(app: Application) -> laravel::Result<()> {
-    let player = User::factory().create().await?;
-
-    for _ in 0..8 {
-        app.post(route!(password_confirmations::store)?)
-            .acting_as(&player)
-            .json(json!({ "password": "wrong" }))
-            .await
-            .assert_unprocessable();
     }
 
     Ok(())

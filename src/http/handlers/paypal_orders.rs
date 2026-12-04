@@ -39,7 +39,7 @@ pub async fn store(
     let key = input.request().header("idempotency-key");
     let amount = input.amount;
 
-    let order = idempotency::run(
+    let order = idempotency::run_with_provider(
         &user,
         Operation::PaypalOrder,
         key,

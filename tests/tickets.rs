@@ -643,6 +643,30 @@ async fn players_reply_to_their_open_ticket(app: Application) -> laravel::Result
 }
 
 #[laravel::test]
+async fn a_ticket_takes_at_most_one_hundred_replies(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    let ticket = ticket_of(&player).await?;
+    TicketReply::factory()
+        .for_(TicketReply::ticket, &ticket)
+        .for_(TicketReply::user, &player)
+        .count(100)
+        .create()
+        .await?;
+
+    app.post(route!(ticket_replies::store, &ticket)?)
+        .acting_as(&player)
+        .json(json!({ "content": "One reply too many for this ticket" }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid_messages(&[("content", "This ticket has reached the maximum number of replies.")]);
+
+    app.assert_database_count("website_help_center_ticket_replies", 100)
+        .await;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn closed_tickets_take_no_replies(app: Application) -> laravel::Result<()> {
     let player = User::factory().create().await?;
     let ticket = Ticket::factory().closed().for_(Ticket::user, &player).create().await?;
