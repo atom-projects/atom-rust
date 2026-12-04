@@ -120,7 +120,11 @@ async fn a_new_logo_replaces_the_previous_generated_logo(app: Application) -> la
 
     assert!(!folder.join(previous).exists());
     assert!(folder.join("keep.png").exists());
-    app.assert_database_count("website_settings", 1).await;
+    let logo_rows = db::table("website_settings")
+        .filter(col("key").eq("cms_logo"))
+        .count()
+        .await?;
+    assert_eq!(logo_rows, 1);
 
     Ok(())
 }

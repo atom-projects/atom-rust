@@ -25,6 +25,7 @@ pub fn configure() -> ApplicationBuilder {
             ("SMS_SENDER", "log"),
             ("WORKFLOW_STORE", "memory"),
         ])
+        .with_schema(laravel::db::schema!("tests/fixtures/schema"))
         .with_services(|app| {
             app.instance(crate::services::rcon::RconClient::fake());
         })

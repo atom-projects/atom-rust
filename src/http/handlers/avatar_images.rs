@@ -54,9 +54,9 @@ pub async fn show(config: Section<AvatarImagerConfig>, Query(query): Query<Avata
 }
 
 async fn wearer_gender(look: &str) -> laravel::Result<Option<String>> {
-    let wearer = User::query().filter(User::look.eq(look)).first().await?;
+    let gender = User::query().filter(User::look.eq(look)).value(User::gender).await?;
 
-    Ok(wearer.and_then(|user| user.gender))
+    Ok(gender.flatten())
 }
 
 async fn start_look() -> laravel::Result<String> {
