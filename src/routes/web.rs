@@ -26,6 +26,7 @@ pub fn routes(route: &mut Router) {
             });
     });
 
+    routes::installation::routes(route);
     routes::platform::routes(route);
     routes::account::routes(route);
     routes::articles::routes(route);

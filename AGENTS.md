@@ -1,6 +1,6 @@
 # Laravel for Rust Application
 
-This is the Laravel for Rust backend of Atom CMS. It serves a JSON API to the Nuxt themes and has no frontend of its own.
+This is the Laravel for Rust backend of Atom CMS. It serves a JSON API to the Nuxt themes. Its only page is the web installer: plain HTML, CSS and JavaScript in `public/install/`, with its API in `src/http/handlers/installation/`.
 
 The database starts as a PlusEMU install. This app ships every Atom CMS migration, so a fresh install needs nothing from the PHP app.
 

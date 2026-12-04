@@ -3,6 +3,7 @@ pub mod api;
 pub mod articles;
 pub mod community;
 pub mod homes;
+pub mod installation;
 pub mod platform;
 pub mod shop;
 pub mod support;

@@ -16,6 +16,7 @@ pub mod help_center_categories;
 pub mod home_shop;
 pub mod homes;
 pub mod hotel_api;
+pub mod installation;
 pub mod leaderboards;
 pub mod logos;
 pub mod online_users;

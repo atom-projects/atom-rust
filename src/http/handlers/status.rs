@@ -1,8 +1,9 @@
 use laravel::prelude::*;
 use serde::Serialize;
 
+use crate::actions::installation;
 use crate::models::{Settings, WebsiteMaintenanceTask};
-use crate::support::{Data, html, installation};
+use crate::support::{Data, html};
 
 #[derive(Serialize)]
 pub struct Status {

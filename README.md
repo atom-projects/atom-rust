@@ -4,7 +4,7 @@ The Laravel for Rust backend of Atom CMS. It serves the JSON API that the Atom N
 
 - It supports the Plus emulator only.
 - It runs on a PlusEMU database and ships every Atom CMS migration. The migrations have the same names and make the same changes as in PHP Atom CMS, so both apps can share one database.
-- It has no pages of its own. Nuxt is the frontend.
+- Nuxt is the frontend. The only page of its own is the setup page at `/install`.
 
 ## Requirements
 
@@ -21,16 +21,27 @@ laravel key:generate
 laravel dev
 ```
 
-Set `DATABASE_URL` in `.env` to your PlusEMU database first, then add the Atom tables and the default content:
+## Install
+
+1. Set `DATABASE_URL` in `.env` to your PlusEMU database, and `ATOM_FRONTEND_URL` to the address of your Nuxt site.
+2. Run `./atom-rust install` on the server, or `laravel install` in development. It adds the Atom tables and the default content, then prints a setup link.
+3. Open the link. The setup page asks for the hotel name, the theme, your owner account and the start values for new players. It takes about a minute. Your owner account replaces the seeded `Admin` player, so it keeps the top rank and the welcome article.
+
+Until the setup is finished, the Nuxt site sends every visitor to the setup page. The Nuxt site passes `/install` on to this app. If your web server sends traffic to this app another way, send `/install` here as well, like `/api`.
+
+The setup link holds a setup code. Only a browser with the code can change anything. Running `install` again gives a new code and closes the setup page in other browsers. After the setup, the page is closed for good, and you change settings in housekeeping.
+
+To let the setup page switch the theme for you, set `THEME_BUILD_COMMAND` in `.env`. It is a shell command that builds your Nuxt site and restarts it. The command gets the chosen theme as `ATOM_THEME`, for example:
 
 ```sh
-laravel migrate
-laravel db:seed
+THEME_BUILD_COMMAND="cd /srv/atom-nuxt && npm ci && npm run build && systemctl restart atom-nuxt"
 ```
 
-On a server, run the compiled binary instead: `./atom-rust migrate --force` and `./atom-rust db:seed --force`. A database that PHP Atom CMS already set up only gets the migrations it does not have yet.
+The build runs in the background and the setup page shows its progress. Without the setting, the setup page saves the theme and shows the commands to run yourself.
 
-`db:seed` adds the same default content as the PHP installer: settings, permissions, the shop, rules, help center pages, home items with their images, and an `Admin` player with a random password when no player has the top rank. You can run it again without getting duplicate rows. As in PHP, a second run resets the default shop categories, items and packages to their default values. To run one seeder, name it, for example `laravel db:seed housekeeping_permissions`. The seeders are in `database/seeders` and have the PHP seeder names in snake case.
+To update an installed hotel, run `./atom-rust migrate --force`. A database that PHP Atom CMS already set up only gets the migrations it does not have yet.
+
+`install` runs `db:seed`, which adds the same default content as the PHP installer: settings, permissions, the shop, rules, help center pages, home items with their images, and an `Admin` player with a random password when no player has the top rank. You can run it again without getting duplicate rows. As in PHP, a second run resets the default shop categories, items and packages to their default values. To run one seeder, name it, for example `laravel db:seed housekeeping_permissions`. The seeders are in `database/seeders` and have the PHP seeder names in snake case.
 
 ## Production
 
