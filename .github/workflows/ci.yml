@@ -35,6 +35,8 @@ jobs:
             # Override .cargo/config.toml's shared local build-dir for rust-cache...
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
             DATABASE_URL: mariadb://root:password@127.0.0.1:3306/plus
+            DB_CONNECTION: mariadb
+            APP_URL: http://localhost:8000
         steps:
             - uses: actions/checkout@v7
 
