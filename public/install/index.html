@@ -59,11 +59,12 @@
   </template>
 
   <template id="tpl-installed">
-    <h1>Your hotel is ready</h1>
-    <section class="box">
-      <h2 class="box-title">Setup is closed</h2>
-      <p>This hotel is already set up, so the installer is closed. You can change every setting in housekeeping.</p>
-      <div class="actions start"><a class="button primary" href="/">Open the hotel</a></div>
+    <section class="celebrate">
+      <button class="trophy" type="button" data-confetti aria-label="Celebrate again"><span aria-hidden="true">&#10003;</span></button>
+      <p class="eyebrow">Setup is closed</p>
+      <h1>Your hotel is ready!</h1>
+      <p class="lead">This hotel is already set up. You can change every setting in housekeeping.</p>
+      <div class="actions center"><a class="button primary big" href="/">Open the hotel</a></div>
     </section>
   </template>
 
@@ -198,13 +199,13 @@
   </template>
 
   <template id="tpl-done">
-    <h1>Your hotel is ready!</h1>
-    <section class="box done">
-      <h2 class="box-title">Setup finished</h2>
-      <div class="done-mark" aria-hidden="true">&#10003;</div>
-      <p>The installer is now closed. You can change every setting in housekeeping.</p>
+    <section class="celebrate">
+      <button class="trophy" type="button" data-confetti aria-label="Celebrate again"><span aria-hidden="true">&#10003;</span></button>
+      <p class="eyebrow">Setup finished</p>
+      <h1>Your hotel is ready!</h1>
+      <p class="lead">The installer is now closed. Log in with your owner account and invite your first players.</p>
       <div class="build" hidden></div>
-      <div class="actions center"><a class="button primary" data-hotel-link href="/">Open the hotel</a></div>
+      <div class="actions center"><a class="button primary big" data-hotel-link href="/">Open the hotel</a></div>
     </section>
   </template>
 </body>
