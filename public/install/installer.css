@@ -309,40 +309,26 @@ button.busy::after {
 .button.big { min-width: 220px; padding: 13px 28px; font-size: 18px; font-weight: 700; color: #1c1917; box-shadow: 0 8px 24px rgba(234, 179, 8, 0.35); }
 .button.big:hover { transform: translateY(-2px); }
 
-.trophy {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 96px;
-  height: 96px;
+.hotel-art {
+  display: block;
+  width: calc(100% + 64px);
   min-width: 0;
-  margin: 0 auto 18px;
+  height: 300px;
+  margin: -44px -32px 4px;
   padding: 0;
-  border: 3px solid var(--accent-border);
-  border-radius: 50%;
-  background: linear-gradient(160deg, #b29dd6, var(--accent) 55%, #6d5799);
-  color: #fff;
-  font-size: 46px;
-  font-weight: 700;
-  box-shadow: 0 0 0 8px rgba(172, 147, 218, 0.15), 0 0 40px rgba(172, 147, 218, 0.55);
-  animation: pop 0.7s 0.15s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  background: url("/install/art/hotel.png") calc(50% - 96px) 8px / auto no-repeat;
+  image-rendering: pixelated;
+  -webkit-mask-image: radial-gradient(ellipse 165px 205px at 50% 32%, black 50%, transparent 100%);
+  mask-image: radial-gradient(ellipse 165px 205px at 50% 32%, black 50%, transparent 100%);
+  animation: rise 0.8s 0.1s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
-.trophy::before, .trophy::after {
-  content: "";
-  position: absolute;
-  inset: -3px;
-  border: 2px solid var(--lilac);
-  border-radius: 50%;
-  animation: ripple 2.4s 0.6s ease-out infinite;
-}
-.trophy::after { animation-delay: 1.8s; }
-.trophy:hover { filter: brightness(1.1); transform: rotate(-6deg) scale(1.04); }
+.hotel-art:hover { filter: brightness(1.08); transform: none; }
 
 .confetti { position: fixed; inset: 0; z-index: 10; width: 100%; height: 100%; pointer-events: none; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(24px) scale(0.97); } }
-@keyframes pop { from { opacity: 0; transform: scale(0.3) rotate(-30deg); } }
-@keyframes ripple { from { opacity: 0.8; transform: scale(1); } to { opacity: 0; transform: scale(1.8); } }
 
 .footer { padding: 24px 0; background: #1c1f29; color: var(--muted); font-size: 14px; font-weight: 600; text-align: center; }
 
@@ -363,6 +349,13 @@ button.busy::after {
 
 @media (max-width: 640px) {
   .celebrate { padding: 36px 20px 24px; }
+  .hotel-art {
+    width: calc(100% + 40px);
+    height: 240px;
+    margin: -36px -20px 4px;
+    -webkit-mask-image: radial-gradient(ellipse 150px 160px at 50% 34%, black 50%, transparent 100%);
+    mask-image: radial-gradient(ellipse 150px 160px at 50% 34%, black 50%, transparent 100%);
+  }
   .celebrate h1 { font-size: 30px; }
   .row, .row.four, .choices.two { grid-template-columns: 1fr; }
   h1 { font-size: 26px; }
