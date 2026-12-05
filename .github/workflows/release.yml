@@ -1,0 +1,179 @@
+name: Release
+
+on:
+    push:
+        tags: ['v*']
+    pull_request:
+        paths: ['.github/workflows/release.yml']
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+    CARGO_TERM_COLOR: always
+    CARGO_INCREMENTAL: 0
+    CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+
+jobs:
+    linux:
+        name: Linux build
+        # Ubuntu 22.04 has glibc 2.35, so the program also runs on Debian 12 and newer Ubuntu releases.
+        runs-on: ubuntu-22.04
+        services:
+            mariadb:
+                image: mariadb:11.8
+                env:
+                    MARIADB_ROOT_PASSWORD: password
+                    MARIADB_DATABASE: plus
+                ports:
+                    - 3306:3306
+                options: >-
+                    --health-cmd "healthcheck.sh --connect --innodb_initialized"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  key: release
+
+            - name: Build
+              run: cargo build --release --locked --target x86_64-unknown-linux-gnu
+
+            - name: Package
+              run: |
+                  mkdir package
+                  cp target/x86_64-unknown-linux-gnu/release/atom-rust package/
+                  cp -r public .env.example package/
+                  tar -czf atom-rust-linux-x86_64.tar.gz -C package atom-rust public .env.example
+                  echo "Newest glibc symbol: $(objdump -T package/atom-rust | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)"
+
+            - name: Install the MariaDB client
+              run: sudo apt-get update && sudo apt-get install --yes mariadb-client
+
+            - name: Smoke test
+              env:
+                  APP_ENV: production
+                  APP_DEBUG: 'false'
+                  APP_URL: http://127.0.0.1:8100
+                  DATABASE_URL: mariadb://root:password@127.0.0.1:3306/plus
+                  DB_CONNECTION: mariadb
+                  SESSION_DRIVER: file
+                  CACHE_STORE: memory
+                  SERVER_HOST: 127.0.0.1
+                  SERVER_PORT: 8100
+                  LOG_CHANNEL: stderr
+              run: |
+                  sed '1{/^\/\*M!999999/d}' tests/fixtures/schema/mariadb-schema.sql | mariadb -h 127.0.0.1 -u root -ppassword plus
+                  mkdir smoke
+                  tar -xzf atom-rust-linux-x86_64.tar.gz -C smoke
+                  cd smoke
+                  APP_KEY="base64:$(openssl rand -base64 32)"
+                  export APP_KEY
+                  ./atom-rust migrate --force
+                  ./atom-rust > server.log 2>&1 &
+                  trap 'kill $! 2>/dev/null; cat server.log' EXIT
+                  for _ in $(seq 1 30); do
+                      curl -fsS -o /dev/null http://127.0.0.1:8100/up && break
+                      sleep 1
+                  done
+
+                  status=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8100/api/v1/status)
+                  test "$status" = 200 || { echo "Status route answered $status"; exit 1; }
+
+                  # The login form checks the CSRF token against the session, so it passes only when the cookie from the first request finds the same session.
+                  curl -sS -c jar -o /dev/null http://127.0.0.1:8100/sanctum/csrf-cookie
+                  token=$(awk '$6 == "XSRF-TOKEN" { print $7 }' jar | python3 -c 'import sys, urllib.parse; print(urllib.parse.unquote(sys.stdin.read().strip()))')
+                  login() {
+                      curl -sS -o /dev/null -w '%{http_code}' -H "X-XSRF-TOKEN: $token" -H 'Accept: application/json' \
+                          -H 'Content-Type: application/json' -d '{"username":"nobody","password":"wrong"}' "$@" http://127.0.0.1:8100/login
+                  }
+                  with_session=$(login -b jar)
+                  without_session=$(login)
+                  echo "Login with the session cookie: $with_session, without it: $without_session"
+                  test "$with_session" = 422 && test "$without_session" = 419
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: atom-rust-linux-x86_64
+                  path: atom-rust-linux-x86_64.tar.gz
+                  if-no-files-found: error
+
+    windows:
+        name: Windows build
+        runs-on: windows-latest
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  key: release
+
+            - name: Build
+              run: cargo build --release --locked --target x86_64-pc-windows-msvc
+
+            - name: Package
+              shell: pwsh
+              run: |
+                  New-Item -ItemType Directory package | Out-Null
+                  Copy-Item target\x86_64-pc-windows-msvc\release\atom-rust.exe package\
+                  Copy-Item -Recurse public package\
+                  Copy-Item .env.example package\
+                  Push-Location package
+                  7z a -tzip ..\atom-rust-windows-x86_64.zip atom-rust.exe public .env.example
+                  if ($LASTEXITCODE -ne 0) { exit 1 }
+                  Pop-Location
+
+            - name: Smoke test
+              shell: pwsh
+              run: |
+                  Expand-Archive atom-rust-windows-x86_64.zip smoke
+                  foreach ($entry in 'atom-rust.exe', 'public\install\index.html', '.env.example') {
+                      if (-not (Test-Path "smoke\$entry")) { throw "The archive misses $entry" }
+                  }
+                  & smoke\atom-rust.exe list
+                  if ($LASTEXITCODE -ne 0) { throw "atom-rust.exe list exited with $LASTEXITCODE" }
+
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: atom-rust-windows-x86_64
+                  path: atom-rust-windows-x86_64.zip
+                  if-no-files-found: error
+
+    publish:
+        name: Publish
+        if: startsWith(github.ref, 'refs/tags/v')
+        needs: [linux, windows]
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/download-artifact@v8
+              with:
+                  path: dist
+                  merge-multiple: true
+
+            - name: Write checksums
+              working-directory: dist
+              run: sha256sum atom-rust-linux-x86_64.tar.gz atom-rust-windows-x86_64.zip > SHA256SUMS
+
+            - name: Upload to the release
+              working-directory: dist
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+                  TAG: ${{ github.ref_name }}
+              run: |
+                  gh release view "$TAG" > /dev/null 2>&1 ||
+                      gh release create "$TAG" --verify-tag --title "Atom Rust ${TAG#v}" --generate-notes
+                  gh release upload "$TAG" atom-rust-linux-x86_64.tar.gz atom-rust-windows-x86_64.zip SHA256SUMS --clobber
