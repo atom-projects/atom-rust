@@ -133,7 +133,13 @@ fn app_with_an_avatar_imager() -> Application {
 
 fn app_with_a_short_avatar_secret() -> Application {
     app::testing::configure()
-        .with_env("AVATAR_IMAGER_SECRET", "s".repeat(63))
+        .with_env("AVATAR_IMAGER_SECRET", "s".repeat(31))
+        .create()
+}
+
+fn app_with_the_shortest_avatar_secret() -> Application {
+    app::testing::configure()
+        .with_env("AVATAR_IMAGER_SECRET", "s".repeat(32))
         .create()
 }
 
@@ -154,6 +160,13 @@ async fn avatar_images_are_not_found_without_a_renderer(app: Application) -> lar
 #[laravel::test(app = app_with_a_short_avatar_secret)]
 async fn avatar_images_need_a_long_secret(app: Application) -> laravel::Result<()> {
     app.get("/api/avatar-image?figure=hr-100").await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_the_shortest_avatar_secret)]
+async fn a_secret_of_32_characters_is_long_enough(app: Application) -> laravel::Result<()> {
+    app.get("/api/avatar-image?figure=hr-100").await.assert_status(302);
 
     Ok(())
 }
