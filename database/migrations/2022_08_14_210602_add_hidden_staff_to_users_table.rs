@@ -1,7 +1,7 @@
-use laravel::db::AnyTransaction;
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::Transaction;
+use laravel::db::AssertSqlSafe;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let users = if tx.schema().has_table("website_users").await? {
         "website_users"
     } else {

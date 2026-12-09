@@ -1,7 +1,7 @@
-use laravel::db::{self, AnyTransaction};
+use laravel::db::{self, Transaction};
 use laravel::time::Dates;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let permission = "manage_shop";
     let description = "The minimum rank required before being able to manage shop packages, items and categories";
     let now = laravel::now().format("%Y-%m-%d %H:%M:%S");

@@ -18,7 +18,7 @@ image = { version = "0.25", default-features = false, features = ["gif"] }
 argon2 = "0.5"
 hex = "0.4"
 hmac = "0.13"
-laravel-rust = { version = "0.1", features = ["database-mysql", "redis"] }
+laravel-rust = { version = "0.3", features = ["database-mysql", "redis"] }
 mimalloc = "0.1"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 rand = "0.9"
@@ -38,11 +38,6 @@ http-body-util = "0.1"
 [profile.release]
 lto = "fat"
 codegen-units = 1
-
-# sqlx-mysql 0.9.1 builds an error message for every date column of every row and for every packet,
-# even when nothing fails. Remove this patch once a release builds them only on error.
-[patch.crates-io]
-sqlx-mysql = { path = "vendor/sqlx-mysql" }
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

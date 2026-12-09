@@ -1,4 +1,4 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 const TABLE: &str = "website_staff_applications";
 
@@ -36,7 +36,7 @@ const FOREIGN_KEYS: [(&str, &str); 2] = [
     ),
 ];
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     for (column, sql) in COLUMNS {
         if !tx.schema().has_column(TABLE, column).await? {
             tx.query(sql).statement().await?;

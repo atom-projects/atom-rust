@@ -1,9 +1,9 @@
-use laravel::db::AnyTransaction;
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::Transaction;
+use laravel::db::AssertSqlSafe;
 
 const STAFF_RANK: i64 = 6;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let ceiling = top_rank(tx).await?.unwrap_or(STAFF_RANK);
 
     for table in ["website_permissions", "website_housekeeping_permissions"] {
@@ -22,7 +22,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 }
 
 /// The highest PlusEMU role level, never below the staff rank. None when there are no roles.
-async fn top_rank(tx: &mut AnyTransaction<'_>) -> laravel::Result<Option<i64>> {
+async fn top_rank(tx: &mut Transaction<'_>) -> laravel::Result<Option<i64>> {
     if !tx.schema().has_column("roles", "security_level").await? {
         return Ok(None);
     }

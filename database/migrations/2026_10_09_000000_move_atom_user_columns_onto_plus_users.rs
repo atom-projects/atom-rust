@@ -1,5 +1,5 @@
-use laravel::db::AnyTransaction;
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::Transaction;
+use laravel::db::AssertSqlSafe;
 
 const COLUMNS: [(&str, &str); 9] = [
     (
@@ -37,7 +37,7 @@ const COLUMNS: [(&str, &str); 9] = [
     ),
 ];
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let mut referral_code_added = false;
     for (column, sql) in COLUMNS {
         if tx.schema().has_column("users", column).await? {

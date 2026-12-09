@@ -1,6 +1,6 @@
-use laravel::db::{self, AnyTransaction};
+use laravel::db::{self, Transaction};
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.query("delete from `website_article_reactions` where not exists (select 1 from `users` where `users`.`id` = `website_article_reactions`.`user_id`)").statement().await?;
     tx.query("update `website_shop_articles` set `website_shop_category_id` = NULL where `website_shop_category_id` is not null and not exists (select 1 from `website_shop_categories` where `website_shop_categories`.`id` = `website_shop_articles`.`website_shop_category_id`)").statement().await?;
     tx.query(
@@ -35,7 +35,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 }
 
 /// Taggables has no primary key, so the rows are written again group by group, in the same order.
-async fn remove_duplicate_tags(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+async fn remove_duplicate_tags(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let duplicates = db::query!(
         tx,
         "select `tag_id`, `taggable_type`, `taggable_id` from `taggables` group by `tag_id`, `taggable_type`, `taggable_id` having COUNT(*) > 1"

@@ -1,9 +1,9 @@
-use laravel::db::AnyTransaction;
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::Transaction;
+use laravel::db::AssertSqlSafe;
 
 use crate::support::money::Currency;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let factor = Currency::storefront()
         .ok()
         .and_then(|currency| currency.minor_from_major(1))
@@ -63,7 +63,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn convert_paypal_amounts(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+async fn convert_paypal_amounts(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let mut last_id = 0_i64;
 
     loop {

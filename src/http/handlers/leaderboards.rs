@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 
-use laravel::db::sqlx::AssertSqlSafe;
-use laravel::db::{self, col};
+use laravel::db::{self, AssertSqlSafe, col};
 use laravel::prelude::*;
 use serde::Serialize;
 

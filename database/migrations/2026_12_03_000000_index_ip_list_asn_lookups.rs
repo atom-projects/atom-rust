@@ -1,6 +1,6 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     if !tx.schema().has_index("website_ip_blacklist", "website_ip_blacklist_asn_blacklist_asn_index").await? {
         tx.query("alter table `website_ip_blacklist` add index `website_ip_blacklist_asn_blacklist_asn_index`(`asn`, `blacklist_asn`)")
             .statement()

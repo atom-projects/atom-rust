@@ -86,3 +86,36 @@ async fn the_api_allows_sixty_requests_a_minute_for_each_client(app: Application
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_missing_csrf_token_gets_status_419_like_php(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    let article = Article::factory().create().await?;
+
+    app.post(route!(article_comments::store, &article)?)
+        .acting_as(&player)
+        .header("sec-fetch-site", "cross-site")
+        .json(json!({ "comment": "Hello" }))
+        .await
+        .assert_status(419)
+        .assert_json_path("code", "csrf_token_mismatch");
+
+    app.post(route!(sessions::store)?)
+        .header("sec-fetch-site", "cross-site")
+        .json(json!({}))
+        .await
+        .assert_status(419);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unknown_api_path_gets_the_not_found_code_for_every_method(app: Application) -> laravel::Result<()> {
+    app.post("/api/v1/no-such-route")
+        .json(json!({}))
+        .await
+        .assert_not_found()
+        .assert_json_path("code", "not_found");
+
+    Ok(())
+}

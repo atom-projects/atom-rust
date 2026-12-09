@@ -36,5 +36,6 @@ pub fn routes(route: &mut Router) {
     routes::support::routes(route);
     routes::tools::routes(route);
 
+    route.any("/api/v1/{*path}", fallback::show);
     route.fallback(fallback::show);
 }
