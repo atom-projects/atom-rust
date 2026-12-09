@@ -1,6 +1,6 @@
-use laravel::db::{self, AnyTransaction};
+use laravel::db::{self, Transaction};
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let exists = db::query!(
         tx,
         "select exists(select * from `website_settings` where `key` = 'catalog_icons_path')"

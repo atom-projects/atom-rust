@@ -1,4 +1,4 @@
-use laravel::db::{self, AnyTransaction};
+use laravel::db::{self, Transaction};
 use laravel::time::Dates;
 
 struct Placement {
@@ -15,7 +15,7 @@ struct Placement {
     updated_at: String,
 }
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let background = first_id(
         tx,
         "select * from `home_items` where `type` = 'b' order by `id` asc limit 1",
@@ -74,7 +74,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn first_id(tx: &mut AnyTransaction<'_>, sql: &'static str) -> laravel::Result<Option<i64>> {
+async fn first_id(tx: &mut Transaction<'_>, sql: &'static str) -> laravel::Result<Option<i64>> {
     match tx.query(sql).select_one().await? {
         Some(row) => Ok(Some(row.try_get("id")?)),
         None => Ok(None),

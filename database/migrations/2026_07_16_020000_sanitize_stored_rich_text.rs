@@ -1,5 +1,5 @@
-use laravel::db::AnyTransaction;
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::Transaction;
+use laravel::db::AssertSqlSafe;
 
 use crate::support::html::purify;
 
@@ -10,7 +10,7 @@ const COLUMNS: [(&str, &str); 4] = [
     ("website_help_center_ticket_replies", "content"),
 ];
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     for (table, column) in COLUMNS {
         if tx.schema().has_table(table).await? && tx.schema().has_column(table, column).await? {
             sanitize(tx, table, column).await?;
@@ -20,7 +20,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn sanitize(tx: &mut AnyTransaction<'_>, table: &str, column: &str) -> laravel::Result<()> {
+async fn sanitize(tx: &mut Transaction<'_>, table: &str, column: &str) -> laravel::Result<()> {
     let mut last_id = 0_i64;
 
     loop {

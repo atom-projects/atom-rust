@@ -6,9 +6,11 @@ use crate::http::middleware::{api_error_codes, api_throttle, legacy_cors};
 use crate::models::User;
 use crate::routes;
 
+laravel::db::migrations!(fn migrations = "database/migrations");
+
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
-        .with_migrations(laravel::db::migrations!("database/migrations"))
+        .with_migrations(migrations())
         .with_auth(|auth, _| {
             auth.session::<model::Users<User>>();
         })

@@ -1,7 +1,7 @@
-use laravel::db::AnyTransaction;
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::Transaction;
+use laravel::db::AssertSqlSafe;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let legacy = legacy_atom_table(tx).await?;
     let exists = tx.schema().has_table("website_password_resets").await?;
 
@@ -40,7 +40,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
 }
 
 /// The emulator has a `password_resets` table of its own. Only a table shaped like Atom's may be taken over.
-async fn legacy_atom_table(tx: &mut AnyTransaction<'_>) -> laravel::Result<Option<&'static str>> {
+async fn legacy_atom_table(tx: &mut Transaction<'_>) -> laravel::Result<Option<&'static str>> {
     for table in ["password_reset_tokens", "password_resets"] {
         if tx.schema().has_table(table).await?
             && tx.schema().has_columns(table, ["email", "token", "created_at"]).await?

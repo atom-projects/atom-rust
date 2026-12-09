@@ -1,11 +1,11 @@
 use std::fmt::Write as _;
 
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 use serde_json::Value;
 
 const CHANGE_KEYS: [&str; 2] = ["attributes", "old"];
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     if !tx.schema().has_column("activity_log", "attribute_changes").await? {
         tx.query("alter table `activity_log` add `attribute_changes` json null after `causer_id`")
             .statement()
@@ -23,7 +23,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn move_attribute_changes(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+async fn move_attribute_changes(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let mut last_id = 0_i64;
 
     loop {

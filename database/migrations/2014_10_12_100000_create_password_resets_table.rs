@@ -1,6 +1,6 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     // Some emulators ship their own `password_resets` table, which is left alone.
     if tx.schema().has_table("password_resets").await? && !is_atom_table(tx).await? {
         return Ok(());
@@ -14,7 +14,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn is_atom_table(tx: &mut AnyTransaction<'_>) -> laravel::Result<bool> {
+async fn is_atom_table(tx: &mut Transaction<'_>) -> laravel::Result<bool> {
     let columns = tx.schema().columns("password_resets").await?;
     let has = |name: &str| columns.iter().any(|column| column.name.eq_ignore_ascii_case(name));
 

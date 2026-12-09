@@ -1,6 +1,6 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.query("delete from `referrals` where `referred_user_id` is not null and not exists (select 1 from `users` where `users`.`id` = `referrals`.`referred_user_id`)").statement().await?;
     tx.query("delete from `website_api_idempotency_keys` where `user_id` is not null and not exists (select 1 from `users` where `users`.`id` = `website_api_idempotency_keys`.`user_id`)").statement().await?;
     tx.query("delete from `website_beta_codes` where `user_id` is not null and not exists (select 1 from `users` where `users`.`id` = `website_beta_codes`.`user_id`)").statement().await?;

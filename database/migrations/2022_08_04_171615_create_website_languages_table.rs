@@ -1,6 +1,6 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.query("create table `website_languages` (`id` bigint unsigned not null auto_increment primary key, `country_code` varchar(8) not null, `language` varchar(255) not null) default character set utf8mb4 collate 'utf8mb4_unicode_ci'").statement().await?;
     tx.query("alter table `website_languages` add unique `website_languages_country_code_unique`(`country_code`)")
         .statement()

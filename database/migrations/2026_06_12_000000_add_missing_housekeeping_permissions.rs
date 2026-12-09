@@ -1,4 +1,4 @@
-use laravel::db::{self, AnyTransaction};
+use laravel::db::{self, Transaction};
 use laravel::time::Dates;
 
 const PERMISSIONS: [(&str, i64, &str); 3] = [
@@ -19,7 +19,7 @@ const PERMISSIONS: [(&str, i64, &str); 3] = [
     ),
 ];
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     let now = laravel::now().format("%Y-%m-%d %H:%M:%S");
 
     for (permission, min_rank, description) in PERMISSIONS {

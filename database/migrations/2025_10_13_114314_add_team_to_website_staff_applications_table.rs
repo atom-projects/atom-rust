@@ -1,8 +1,8 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 const TABLE: &str = "website_staff_applications";
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     if !tx.schema().has_column(TABLE, "team_id").await? {
         tx.query("alter table `website_staff_applications` add `team_id` bigint unsigned null after `rank_id`")
             .statement()

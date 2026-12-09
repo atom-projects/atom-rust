@@ -1,12 +1,12 @@
-use laravel::db::AnyTransaction;
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::Transaction;
+use laravel::db::AssertSqlSafe;
 
 const INDEXES: [(&str, &str, &str); 2] = [
     ("users_ip_register_registration_index", "ip_register", "ip_reg"),
     ("users_ip_current_registration_index", "ip_current", "ip_last"),
 ];
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.query("create table `website_registration_locks` (`lock_key` varchar(64) not null, primary key (`lock_key`)) default character set utf8mb4 collate 'utf8mb4_unicode_ci'").statement().await?;
 
     let website_users = tx.schema().has_table("website_users").await?;
