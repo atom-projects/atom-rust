@@ -1,4 +1,5 @@
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::middleware::TokenMismatch;
 use laravel::{Application, model};
 
 use crate::config::proxies::Proxies;
@@ -16,6 +17,10 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_routing(|routing, _| {
             routing.web(routes::web::routes).api(routes::api::routes).health("/up");
+        })
+        .with_errors(|errors, _| {
+            // The Nuxt themes fetch a new CSRF token only after a 419, the PHP status.
+            errors.status::<TokenMismatch>(419);
         })
         .with_middleware(|middleware, config| {
             middleware.trust_proxies(config.section::<Proxies>().addresses());
