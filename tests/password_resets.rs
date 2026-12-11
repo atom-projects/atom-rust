@@ -3,6 +3,7 @@ use app::http::handlers::{password_reset_links, password_resets};
 use app::mail::ResetPassword;
 use app::models::User;
 use laravel::db::{self, col, values};
+use laravel::http::client;
 use laravel::mail;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
@@ -259,6 +260,80 @@ async fn reset_requests_are_throttled(app: Application) -> laravel::Result<()> {
         .json(json!({}))
         .await
         .assert_too_many_requests();
+
+    Ok(())
+}
+
+fn app_with_turnstile_keys() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("ATOM_FRONTEND_URL", "https://frontend.example.com/"),
+            ("TURNSTILE_SITE_KEY", "turnstile-site-key"),
+            ("TURNSTILE_SECRET_KEY", "turnstile-secret"),
+        ])
+        .create()
+}
+
+async fn switch_on_turnstile() -> laravel::Result<()> {
+    db::table("website_settings")
+        .insert(values! { key: "cloudflare_turnstile_enabled", value: "1", comment: "" })
+        .await?;
+
+    app::models::Settings::forget().await
+}
+
+fn fake_turnstile() -> client::HttpFake {
+    client::fake()
+        .with(
+            "challenges.cloudflare.com/turnstile/v0/siteverify",
+            |request: &client::Request| json!({ "success": request.data()["response"] == "solved-token" }),
+        )
+        .prevent_stray_requests()
+}
+
+#[laravel::test(app = app_with_turnstile_keys)]
+async fn an_enabled_turnstile_guards_reset_links(app: Application) -> laravel::Result<()> {
+    switch_on_turnstile().await?;
+    let _http = fake_turnstile();
+    let mail = mail::fake();
+    let player = User::factory().create().await?;
+
+    app.post(route!(password_reset_links::store)?)
+        .json(json!({ "mail": player.mail }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["cf-turnstile-response"]);
+    assert!(mail.queued::<ResetPassword>().is_empty());
+
+    app.post(route!(password_reset_links::store)?)
+        .json(json!({ "mail": player.mail, "cf-turnstile-response": "solved-token" }))
+        .await
+        .assert_ok();
+    assert_eq!(mail.queued::<ResetPassword>().len(), 1);
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_turnstile_keys)]
+async fn an_enabled_turnstile_guards_new_passwords(app: Application) -> laravel::Result<()> {
+    let player = User::factory().create().await?;
+    let token = request_link(&app, &player).await?;
+    switch_on_turnstile().await?;
+    let _http = fake_turnstile();
+    let form = json!({ "password": "N3wPassword!", "password_confirmation": "N3wPassword!" });
+
+    app.post(route!(password_resets::store, token = token.as_str())?)
+        .json(form.clone())
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["cf-turnstile-response"]);
+
+    let mut solved = form;
+    solved["cf-turnstile-response"] = json!("solved-token");
+    app.post(route!(password_resets::store, token = token.as_str())?)
+        .json(solved)
+        .await
+        .assert_successful();
 
     Ok(())
 }

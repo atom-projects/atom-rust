@@ -15,9 +15,14 @@ async fn set_setting(key: &str, value: &str) -> laravel::Result<()> {
     Ok(())
 }
 
-fn with_turnstile_secret() -> Application {
+fn app_with_captcha_keys() -> Application {
     app::testing::configure()
-        .with_env("TURNSTILE_SECRET_KEY", "turnstile-secret")
+        .with_envs([
+            ("GOOGLE_RECAPTCHA_SITE_KEY", "recaptcha-site-key"),
+            ("GOOGLE_RECAPTCHA_SECRET_KEY", "recaptcha-secret"),
+            ("TURNSTILE_SITE_KEY", "turnstile-site-key"),
+            ("TURNSTILE_SECRET_KEY", "turnstile-secret"),
+        ])
         .create()
 }
 
@@ -309,7 +314,7 @@ async fn an_unknown_position_is_not_found(app: Application) -> laravel::Result<(
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = app_with_captcha_keys)]
 async fn applications_need_a_solved_recaptcha_when_it_is_enabled(app: Application) -> laravel::Result<()> {
     set_setting("google_recaptcha_enabled", "1").await?;
     let http = client::fake()
@@ -349,7 +354,7 @@ async fn applications_need_a_solved_recaptcha_when_it_is_enabled(app: Applicatio
     Ok(())
 }
 
-#[laravel::test(app = with_turnstile_secret)]
+#[laravel::test(app = app_with_captcha_keys)]
 async fn applications_need_a_solved_turnstile_when_it_is_enabled(app: Application) -> laravel::Result<()> {
     set_setting("cloudflare_turnstile_enabled", "1").await?;
     let http = client::fake()

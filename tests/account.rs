@@ -1039,7 +1039,7 @@ async fn a_rejected_motto_reload_keeps_the_saved_motto_and_reports_the_integrati
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = app_with_captcha_keys)]
 async fn an_enabled_recaptcha_guards_account_changes(app: Application) -> laravel::Result<()> {
     set_setting("google_recaptcha_enabled", "1").await?;
     let player = User::factory().create().await?;
@@ -1498,6 +1498,34 @@ async fn referral_claims_are_throttled(app: Application) -> laravel::Result<()> 
         .json(json!({}))
         .await
         .assert_too_many_requests();
+
+    Ok(())
+}
+
+fn app_with_captcha_keys() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("GOOGLE_RECAPTCHA_SITE_KEY", "recaptcha-site-key"),
+            ("GOOGLE_RECAPTCHA_SECRET_KEY", "recaptcha-secret"),
+            ("TURNSTILE_SITE_KEY", "turnstile-site-key"),
+            ("TURNSTILE_SECRET_KEY", "turnstile-secret"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = app_with_captcha_keys)]
+async fn an_enabled_turnstile_guards_confirming_two_factor(app: Application) -> laravel::Result<()> {
+    set_setting("cloudflare_turnstile_enabled", "1").await?;
+    let http = client::fake().prevent_stray_requests();
+    let player = User::factory().create().await?;
+
+    app.post(route!(two_factor_confirmations::store)?)
+        .acting_as(&player)
+        .json(json!({ "code": "123456" }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["cf-turnstile-response"]);
+    http.assert_nothing_sent();
 
     Ok(())
 }
