@@ -6,17 +6,71 @@ use laravel::validation::{Field, Rule, RuleError, Rules, ValidationRule};
 use serde::Deserialize;
 
 use crate::config::account::Account;
+use crate::config::hotel::Captcha as SiteKeys;
 use crate::models::Settings;
 use crate::support::php_values;
 
 const RECAPTCHA_URL: &str = "https://www.google.com/recaptcha/api/siteverify";
 const TURNSTILE_URL: &str = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const TURNSTILE_MAX_TOKEN_LENGTH: usize = 2048;
 
 /// Adds the Google reCAPTCHA and Cloudflare Turnstile checks that PHP runs on public forms.
 pub fn with_captcha(rules: Rules, ip: IpAddr) -> Rules {
     rules
         .field("g-recaptcha-response", [Rule::custom(Recaptcha(ip))])
-        .field("cf-turnstile-response", [Rule::custom(Turnstile)])
+        .field("cf-turnstile-response", [Rule::custom(Turnstile(ip))])
+}
+
+/// A captcha counts as enabled only when its setting is on and both of its keys are set, so the
+/// frontend shows the widget exactly when the server can verify it.
+pub fn recaptcha_enabled(settings: &Settings) -> bool {
+    recaptcha_secret(settings).is_some()
+}
+
+pub fn turnstile_enabled(settings: &Settings) -> bool {
+    turnstile_secret(settings).is_some()
+}
+
+fn recaptcha_secret(settings: &Settings) -> Option<String> {
+    let site_key = laravel::config().section::<SiteKeys>().recaptcha_site_key.clone();
+    let secret = laravel::config().section::<Account>().recaptcha_secret_key.clone();
+
+    enabled_secret(settings, "google_recaptcha_enabled", site_key, secret)
+}
+
+fn turnstile_secret(settings: &Settings) -> Option<String> {
+    let site_key = laravel::config().section::<SiteKeys>().turnstile_site_key.clone();
+    let secret = laravel::config().section::<Account>().turnstile_secret_key.clone();
+
+    enabled_secret(settings, "cloudflare_turnstile_enabled", site_key, secret)
+}
+
+fn enabled_secret(
+    settings: &Settings,
+    setting: &str,
+    site_key: Option<String>,
+    secret: Option<String>,
+) -> Option<String> {
+    if !php_values::is_on(settings.get(setting)) {
+        return None;
+    }
+
+    let configured = |key: &Option<String>| key.as_deref().is_some_and(|key| !key.trim().is_empty());
+
+    (configured(&site_key) && configured(&secret))
+        .then_some(secret)
+        .flatten()
+}
+
+fn skip_unconfigured(settings: &Settings, setting: &str) -> Result<(), RuleError> {
+    if php_values::is_on(settings.get(setting)) {
+        tracing::warn!(
+            setting,
+            "A captcha is enabled in website_settings but its site key or secret key is not configured; skipping captcha verification."
+        );
+    }
+
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -31,18 +85,17 @@ pub struct Recaptcha(pub IpAddr);
 
 impl ValidationRule for Recaptcha {
     async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
-        if !php_values::is_on(Settings::load().await?.get("google_recaptcha_enabled")) {
-            return Ok(());
-        }
-
+        let settings = Settings::load().await?;
+        let Some(secret) = recaptcha_secret(&settings) else {
+            return skip_unconfigured(&settings, "google_recaptcha_enabled");
+        };
         let Some(token) = filled(field) else {
             return Err(RuleError::invalid("The Google recaptcha must be completed"));
         };
-        let secret = laravel::config().section::<Account>().recaptcha_secret_key.clone();
 
         let response = client::post(RECAPTCHA_URL)
             .form([
-                ("secret", secret.unwrap_or_default()),
+                ("secret", secret),
                 ("response", token.to_owned()),
                 ("remoteip", self.0.to_string()),
             ])
@@ -70,29 +123,25 @@ impl ValidationRule for Recaptcha {
     }
 }
 
-pub struct Turnstile;
+pub struct Turnstile(pub IpAddr);
 
 impl ValidationRule for Turnstile {
     async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
-        if !php_values::is_on(Settings::load().await?.get("cloudflare_turnstile_enabled")) {
-            return Ok(());
-        }
-
-        let secret = laravel::config().section::<Account>().turnstile_secret_key.clone();
-        let Some(secret) = secret.filter(|secret| !secret.trim().is_empty()) else {
-            tracing::warn!(
-                "Cloudflare Turnstile is enabled in website_settings but TURNSTILE_SECRET_KEY is not configured; skipping captcha verification."
-            );
-
-            return Ok(());
+        let settings = Settings::load().await?;
+        let Some(secret) = turnstile_secret(&settings) else {
+            return skip_unconfigured(&settings, "cloudflare_turnstile_enabled");
         };
-        let Some(token) = filled(field) else {
+        let Some(token) = filled(field).filter(|token| token.len() <= TURNSTILE_MAX_TOKEN_LENGTH) else {
             return Err(RuleError::invalid("Please verify that you are not a robot."));
         };
 
         let response = client::post(TURNSTILE_URL)
             .header("accept", "application/json")
-            .form([("secret", secret), ("response", token.to_owned())])
+            .form([
+                ("secret", secret),
+                ("response", token.to_owned()),
+                ("remoteip", self.0.to_string()),
+            ])
             .retry(3, 100.milliseconds())
             .await;
         let verification = match response {

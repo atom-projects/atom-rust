@@ -184,7 +184,7 @@ async fn staff_with_two_factor_are_not_asked_to_enable_it(app: Application) -> l
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = configured_hotel)]
 async fn theme_artwork_and_switches_come_from_settings(app: Application) -> laravel::Result<()> {
     set_setting("cms_header", "/storage/custom-header.png").await?;
     set_setting("cms_me_backdrop", "https://images.example.com/backdrop.png").await?;
@@ -242,6 +242,8 @@ fn configured_hotel() -> Application {
             ("AIR_CLIENT_ENABLED", "true"),
             ("GOOGLE_RECAPTCHA_SITE_KEY", "public-recaptcha-key"),
             ("TURNSTILE_SITE_KEY", "public-turnstile-key"),
+            ("GOOGLE_RECAPTCHA_SECRET_KEY", "private-recaptcha-secret"),
+            ("TURNSTILE_SECRET_KEY", "private-turnstile-secret"),
             ("PAYPAL_MODE", "sandbox"),
             ("PAYPAL_SANDBOX_CLIENT_ID", "private-paypal-client"),
             ("PAYPAL_SANDBOX_CLIENT_SECRET", "private-paypal-secret"),
@@ -264,7 +266,9 @@ async fn integrations_are_shown_without_credentials(app: Application) -> laravel
         .assert_json_path("data.currency", "EUR")
         .assert_json_path("data.reactions", json!(["heart", "fire"]))
         .assert_dont_see("private-paypal-client")
-        .assert_dont_see("private-paypal-secret");
+        .assert_dont_see("private-paypal-secret")
+        .assert_dont_see("private-recaptcha-secret")
+        .assert_dont_see("private-turnstile-secret");
 
     Ok(())
 }
@@ -447,4 +451,18 @@ async fn grant_permission(table: &str, permission: &str, min_rank: &str) -> lara
         .await?;
 
     permissions::forget().await
+}
+
+#[laravel::test]
+async fn a_captcha_switched_on_without_keys_is_shown_as_off(app: Application) -> laravel::Result<()> {
+    set_setting("google_recaptcha_enabled", "1").await?;
+    set_setting("cloudflare_turnstile_enabled", "1").await?;
+
+    app.get(route!(bootstrap::show)?)
+        .await
+        .assert_ok()
+        .assert_json_path("data.captcha.recaptcha_enabled", false)
+        .assert_json_path("data.captcha.turnstile_enabled", false);
+
+    Ok(())
 }

@@ -12,8 +12,12 @@ const WEBHOOK_URL: &str = "https://discord.com/api/webhooks/123456/secret-token"
 
 fn app_with_captcha_keys() -> Application {
     app::testing::configure()
-        .with_env("TURNSTILE_SECRET_KEY", "turnstile-secret")
-        .with_env("GOOGLE_RECAPTCHA_SECRET_KEY", "recaptcha-secret")
+        .with_envs([
+            ("GOOGLE_RECAPTCHA_SITE_KEY", "recaptcha-site-key"),
+            ("GOOGLE_RECAPTCHA_SECRET_KEY", "recaptcha-secret"),
+            ("TURNSTILE_SITE_KEY", "turnstile-site-key"),
+            ("TURNSTILE_SECRET_KEY", "turnstile-secret"),
+        ])
         .create()
 }
 
@@ -611,6 +615,67 @@ async fn only_discord_webhook_urls_are_accepted(_app: Application) -> laravel::R
     ] {
         assert!(!is_discord_webhook(url), "{url} must be rejected");
     }
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_captcha_keys)]
+async fn turnstile_refuses_a_token_longer_than_cloudflare_allows(app: Application) -> laravel::Result<()> {
+    install_hotel().await?;
+    set_setting("cloudflare_turnstile_enabled", "1").await?;
+    let http = client::fake().prevent_stray_requests();
+
+    app.post(route!(registrations::store)?)
+        .json(form(json!({ "cf-turnstile-response": "a".repeat(2049) })))
+        .await
+        .assert_unprocessable()
+        .assert_invalid_messages(&[("cf-turnstile-response", "Please verify that you are not a robot.")]);
+    http.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_captcha_keys)]
+async fn turnstile_refuses_the_form_when_cloudflare_fails(app: Application) -> laravel::Result<()> {
+    install_hotel().await?;
+    set_setting("cloudflare_turnstile_enabled", "1").await?;
+    let _http = client::fake()
+        .with(
+            "challenges.cloudflare.com/turnstile/v0/siteverify",
+            client::response().status(500).json(json!({ "success": true })),
+        )
+        .prevent_stray_requests();
+
+    app.post(route!(registrations::store)?)
+        .json(form(json!({ "cf-turnstile-response": "solved-token" })))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["cf-turnstile-response"]);
+
+    Ok(())
+}
+
+fn app_with_secrets_only() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("GOOGLE_RECAPTCHA_SECRET_KEY", "recaptcha-secret"),
+            ("TURNSTILE_SECRET_KEY", "turnstile-secret"),
+        ])
+        .create()
+}
+
+#[laravel::test(app = app_with_secrets_only)]
+async fn a_captcha_without_a_site_key_does_not_block_registration(app: Application) -> laravel::Result<()> {
+    install_hotel().await?;
+    set_setting("cloudflare_turnstile_enabled", "1").await?;
+    set_setting("google_recaptcha_enabled", "1").await?;
+    let http = client::fake().prevent_stray_requests();
+
+    app.post(route!(registrations::store)?)
+        .json(form(json!({})))
+        .await
+        .assert_created();
+    http.assert_nothing_sent();
 
     Ok(())
 }

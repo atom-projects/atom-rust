@@ -901,7 +901,7 @@ async fn voucher_redemption_is_throttled(app: Application) -> laravel::Result<()
     Ok(())
 }
 
-#[laravel::test]
+#[laravel::test(app = app_with_recaptcha_keys)]
 async fn an_enabled_recaptcha_must_be_solved_before_a_voucher_is_redeemed(app: Application) -> laravel::Result<()> {
     let player = buyer(0).await?;
     ShopVoucher::factory().create().code("WELCOME").await?;
@@ -924,4 +924,13 @@ async fn an_enabled_recaptcha_must_be_solved_before_a_voucher_is_redeemed(app: A
     http.assert_sent_count(1);
 
     Ok(())
+}
+
+fn app_with_recaptcha_keys() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("GOOGLE_RECAPTCHA_SITE_KEY", "recaptcha-site-key"),
+            ("GOOGLE_RECAPTCHA_SECRET_KEY", "recaptcha-secret"),
+        ])
+        .create()
 }

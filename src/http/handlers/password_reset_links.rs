@@ -1,6 +1,7 @@
 use laravel::config::Section;
 use laravel::db::{self, col, values};
 use laravel::prelude::*;
+use laravel::validation::{Rules, ValidatesRequest};
 use laravel::{mail, str};
 use serde_json::{Value, json};
 
@@ -8,12 +9,22 @@ use crate::actions::passwords;
 use crate::config::account::Account;
 use crate::mail::ResetPassword;
 use crate::models::User;
+use crate::rules::with_captcha;
 
 #[laravel::input]
-#[validate(anyone)]
 pub struct ResetLinkRequest {
     #[validate(required, email)]
     mail: String,
+}
+
+impl ValidatesRequest for ResetLinkRequest {
+    async fn authorize(_request: &Request) -> laravel::Result<bool> {
+        Ok(true)
+    }
+
+    async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> {
+        Ok(with_captcha(rules, request.ip()))
+    }
 }
 
 /// Answers the same whether or not the mail belongs to a player, so nobody can probe for accounts.

@@ -3,6 +3,7 @@ use app::http::handlers::sessions;
 use app::models::User;
 use app::support::php_crypt;
 use laravel::db::{self, col, values};
+use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
@@ -259,6 +260,130 @@ async fn logins_from_one_address_are_throttled_across_usernames(app: Application
         .json(json!({ "username": "nobody-else", "password": "wrong" }))
         .await
         .assert_too_many_requests();
+
+    Ok(())
+}
+
+fn app_with_captcha_keys() -> Application {
+    app::testing::configure()
+        .with_envs([
+            ("GOOGLE_RECAPTCHA_SITE_KEY", "recaptcha-site-key"),
+            ("GOOGLE_RECAPTCHA_SECRET_KEY", "recaptcha-secret"),
+            ("TURNSTILE_SITE_KEY", "turnstile-site-key"),
+            ("TURNSTILE_SECRET_KEY", "turnstile-secret"),
+        ])
+        .create()
+}
+
+async fn switch_on(setting: &str) -> laravel::Result<()> {
+    db::table("website_settings")
+        .insert(values! { key: setting, value: "1", comment: "" })
+        .await?;
+
+    app::models::Settings::forget().await
+}
+
+fn solved_only(request: &client::Request) -> serde_json::Value {
+    json!({ "success": request.data()["response"] == "solved-token" })
+}
+
+#[laravel::test(app = app_with_captcha_keys)]
+async fn an_enabled_turnstile_guards_the_login(app: Application) -> laravel::Result<()> {
+    switch_on("cloudflare_turnstile_enabled").await?;
+    let http = client::fake()
+        .with("challenges.cloudflare.com/turnstile/v0/siteverify", solved_only)
+        .prevent_stray_requests();
+    let player = User::factory().create().await?;
+
+    app.post(route!(sessions::store)?)
+        .json(json!({ "username": player.username, "password": "password" }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid_messages(&[("cf-turnstile-response", "Please verify that you are not a robot.")])
+        .assert_guest();
+    http.assert_nothing_sent();
+
+    app.post(route!(sessions::store)?)
+        .json(json!({ "username": player.username, "password": "password", "cf-turnstile-response": "failed-token" }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["cf-turnstile-response"])
+        .assert_guest();
+
+    app.post(route!(sessions::store)?)
+        .json(json!({ "username": player.username, "password": "password", "cf-turnstile-response": "solved-token" }))
+        .await
+        .assert_ok()
+        .assert_authenticated_as(&player);
+    http.assert_sent(|request| {
+        request.data()["secret"] == "turnstile-secret"
+            && request.data()["response"] == "solved-token"
+            && request.data()["remoteip"] == "127.0.0.1"
+    });
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_captcha_keys)]
+async fn an_enabled_recaptcha_guards_the_login(app: Application) -> laravel::Result<()> {
+    switch_on("google_recaptcha_enabled").await?;
+    let _http = client::fake()
+        .with("www.google.com/recaptcha/api/siteverify", solved_only)
+        .prevent_stray_requests();
+    let player = User::factory().create().await?;
+
+    app.post(route!(sessions::store)?)
+        .json(json!({ "username": player.username, "password": "password", "g-recaptcha-response": "failed-token" }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["g-recaptcha-response"])
+        .assert_guest();
+
+    app.post(route!(sessions::store)?)
+        .json(json!({ "username": player.username, "password": "password", "g-recaptcha-response": "solved-token" }))
+        .await
+        .assert_ok()
+        .assert_authenticated_as(&player);
+
+    Ok(())
+}
+
+#[laravel::test(app = app_with_captcha_keys)]
+async fn a_refused_captcha_does_not_count_as_a_failed_login(app: Application) -> laravel::Result<()> {
+    switch_on("cloudflare_turnstile_enabled").await?;
+    let _http = client::fake()
+        .with("challenges.cloudflare.com/turnstile/v0/siteverify", solved_only)
+        .prevent_stray_requests();
+    let player = User::factory().create().await?;
+
+    for _ in 0..6 {
+        app.post(route!(sessions::store)?)
+            .json(json!({ "username": player.username, "password": "password" }))
+            .await
+            .assert_unprocessable();
+    }
+
+    app.post(route!(sessions::store)?)
+        .json(json!({ "username": player.username, "password": "password", "cf-turnstile-response": "solved-token" }))
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_captcha_switched_on_without_keys_does_not_block_the_login(app: Application) -> laravel::Result<()> {
+    switch_on("cloudflare_turnstile_enabled").await?;
+    switch_on("google_recaptcha_enabled").await?;
+    let http = client::fake().prevent_stray_requests();
+    let player = User::factory().create().await?;
+
+    app.post(route!(sessions::store)?)
+        .json(json!({ "username": player.username, "password": "password" }))
+        .await
+        .assert_ok()
+        .assert_authenticated_as(&player);
+    http.assert_nothing_sent();
 
     Ok(())
 }
