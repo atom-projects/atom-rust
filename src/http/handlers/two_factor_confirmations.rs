@@ -1,17 +1,27 @@
 use laravel::auth::Authenticated;
 use laravel::prelude::*;
-use laravel::validation::invalid;
+use laravel::validation::{Rules, ValidatesRequest, invalid};
 use serde::Serialize;
 
 use crate::actions::two_factor;
 use crate::models::User;
+use crate::rules::with_captcha;
 use crate::support::Data;
 
 #[laravel::input]
-#[validate(authenticated)]
 pub struct Confirmation {
     #[validate(required, min_length(6), max_length(6))]
     code: String,
+}
+
+impl ValidatesRequest for Confirmation {
+    async fn authorize(request: &Request) -> laravel::Result<bool> {
+        request.authenticated().await
+    }
+
+    async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> {
+        Ok(with_captcha(rules, request.ip()))
+    }
 }
 
 #[derive(Serialize)]

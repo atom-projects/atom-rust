@@ -3,14 +3,14 @@ use laravel::hash::Password;
 use laravel::http::NoContent;
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
-use laravel::validation::{ValidRequest, invalid};
+use laravel::validation::{Rules, ValidRequest, ValidatesRequest, invalid};
 use serde::Serialize;
 
 use crate::actions::passwords;
 use crate::models::User;
+use crate::rules::with_captcha;
 
 #[laravel::input]
-#[validate(anyone)]
 pub struct Login {
     #[validate(required)]
     username: String,
@@ -18,6 +18,16 @@ pub struct Login {
     password: Password,
     #[serde(default)]
     remember: bool,
+}
+
+impl ValidatesRequest for Login {
+    async fn authorize(_request: &Request) -> laravel::Result<bool> {
+        Ok(true)
+    }
+
+    async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> {
+        Ok(with_captcha(rules, request.ip()))
+    }
 }
 
 #[derive(Serialize)]

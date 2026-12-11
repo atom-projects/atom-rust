@@ -4,17 +4,28 @@ use laravel::hash::Password;
 use laravel::http::IntoResponse;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
+use laravel::validation::{Rules, ValidatesRequest};
 use serde_json::json;
 
 use crate::actions::passwords;
 use crate::config::account::Account;
 use crate::models::User;
+use crate::rules::with_captcha;
 
 #[laravel::input]
-#[validate(anyone)]
 pub struct NewPassword {
     #[validate(required, password(min = 12, mixed_case, numbers, symbols), confirmed)]
     password: Password,
+}
+
+impl ValidatesRequest for NewPassword {
+    async fn authorize(_request: &Request) -> laravel::Result<bool> {
+        Ok(true)
+    }
+
+    async fn rules(&self, request: &Request, rules: Rules) -> laravel::Result<Rules> {
+        Ok(with_captcha(rules, request.ip()))
+    }
 }
 
 pub async fn store(

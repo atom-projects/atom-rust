@@ -8,6 +8,7 @@ use crate::actions::installation;
 use crate::config::hotel::{Captcha as CaptchaKeys, Clients as ClientSwitches, Localization, Reactions};
 use crate::config::paypal::Paypal;
 use crate::models::{Settings, User, WebsiteLanguage};
+use crate::rules::{recaptcha_enabled, turnstile_enabled};
 use crate::support::{Data, locale, permissions};
 
 const FEATURES: [&str; 1] = ["rare-values"];
@@ -135,9 +136,9 @@ pub async fn show(
         viewer,
         housekeeping_url: url::to("/housekeeping"),
         captcha: Captcha {
-            recaptcha_enabled: settings.is_truthy("google_recaptcha_enabled"),
+            recaptcha_enabled: recaptcha_enabled(&settings),
             recaptcha_site_key: captcha.recaptcha_site_key.clone(),
-            turnstile_enabled: settings.is_truthy("cloudflare_turnstile_enabled"),
+            turnstile_enabled: turnstile_enabled(&settings),
             turnstile_site_key: captcha.turnstile_site_key.clone(),
         },
         hotel_name: settings
