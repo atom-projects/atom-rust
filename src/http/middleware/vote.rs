@@ -6,7 +6,8 @@ use laravel::prelude::*;
 use laravel::validation::Sometimes;
 use serde_json::json;
 
-use crate::config::client::FindRetrosConfig;
+use crate::config::client::VoteConfig;
+use crate::models::Settings;
 use crate::support::php;
 
 #[laravel::input]
@@ -14,14 +15,39 @@ struct VoteBypass {
     novote: Sometimes<Option<serde_json::Value>>,
 }
 
-/// Sends players who have not voted on FindRetros today to the vote page before they enter the hotel.
+/// Every vote site has the same keyless IP check and vote page, so adding a site is one new variant.
+enum VoteSite {
+    FindRetros,
+    HabboRetros,
+}
+
+impl VoteSite {
+    fn from_setting(value: Option<&str>) -> Self {
+        match value {
+            Some("habboretros") => Self::HabboRetros,
+            _ => Self::FindRetros,
+        }
+    }
+
+    fn base_url(&self) -> &'static str {
+        match self {
+            Self::FindRetros => "https://findretros.com",
+            Self::HabboRetros => "https://www.habboretros.com",
+        }
+    }
+}
+
+/// Sends players who have not voted today to the vote page before they enter the hotel.
 #[middleware]
-pub async fn find_retros_vote(
-    config: Section<FindRetrosConfig>,
-    mut request: Request,
-    next: Next,
-) -> laravel::Result<Response> {
-    if !config.enabled || has_voted(&config, &mut request).await? {
+pub async fn require_vote(config: Section<VoteConfig>, mut request: Request, next: Next) -> laravel::Result<Response> {
+    if !config.enabled {
+        return Ok(next.run(request).await);
+    }
+
+    let settings = Settings::load().await?;
+    let site = VoteSite::from_setting(settings.get("vote_site"));
+
+    if has_voted(&site, &config, &mut request).await? {
         return Ok(next.run(request).await);
     }
 
@@ -30,13 +56,13 @@ pub async fn find_retros_vote(
         Json(json!({
             "code": "vote_required",
             "message": "Please vote before entering the hotel.",
-            "vote_url": vote_url(&config),
+            "vote_url": vote_url(&site, &config),
         })),
     )
         .into_response())
 }
 
-async fn has_voted(config: &FindRetrosConfig, request: &mut Request) -> laravel::Result<bool> {
+async fn has_voted(site: &VoteSite, config: &VoteConfig, request: &mut Request) -> laravel::Result<bool> {
     let ip = request.ip().to_string();
     let cache_key = format!("voted.{ip}");
 
@@ -44,7 +70,7 @@ async fn has_voted(config: &FindRetrosConfig, request: &mut Request) -> laravel:
         return Ok(true);
     }
 
-    let response = client::get(format!("{}/validate.php", config.api.trim_end_matches('/')))
+    let response = client::get(format!("{}/legacy/validate", site.base_url()))
         .query([("user", config.name.as_str()), ("ip", ip.as_str())])
         .accept("text/plain")
         .timeout(10.seconds())
@@ -54,12 +80,12 @@ async fn has_voted(config: &FindRetrosConfig, request: &mut Request) -> laravel:
     let response = match response {
         Ok(response) => response,
         Err(client::Error::Connection(_)) => {
-            tracing::warn!("FindRetros verification was unavailable.");
+            tracing::warn!("Vote site verification was unavailable.");
 
             return Ok(true);
         }
         Err(client::Error::Status(response)) => {
-            tracing::warn!(status = %response.status(), "FindRetros verification returned an error.");
+            tracing::warn!(status = %response.status(), "Vote site verification returned an error.");
 
             return Ok(true);
         }
@@ -92,10 +118,10 @@ async fn asks_to_skip(request: &mut Request) -> laravel::Result<bool> {
     Ok(!bypass.novote.is_missing())
 }
 
-fn vote_url(config: &FindRetrosConfig) -> String {
+fn vote_url(site: &VoteSite, config: &VoteConfig) -> String {
     format!(
         "{}/servers/{}/vote?minimal=1&return=1",
-        config.api.trim_end_matches('/'),
+        site.base_url(),
         php::raw_url_encode(&config.name)
     )
 }

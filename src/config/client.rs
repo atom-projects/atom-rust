@@ -41,13 +41,11 @@ pub struct FlashConfig {
 }
 
 #[derive(Debug, Clone, Section)]
-pub struct FindRetrosConfig {
+pub struct VoteConfig {
     #[env("FINDRETROS_ENABLED", default = false)]
     pub enabled: bool,
     #[env("FINDRETROS_NAME", default = "Example")]
     pub name: String,
-    #[env("FINDRETROS_API", default = "https://findretros.com")]
-    pub api: String,
 }
 
 #[derive(Debug, Clone, Section)]
