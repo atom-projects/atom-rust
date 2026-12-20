@@ -15,7 +15,7 @@ struct VoteBypass {
     novote: Sometimes<Option<serde_json::Value>>,
 }
 
-/// Every vote site has the same keyless IP check and vote page, so adding a site is one new variant.
+/// Every vote site has the same keyless IP check and vote page, so a site needs only its key and base URL.
 enum VoteSite {
     FindRetros,
     HabboRetros,
@@ -29,6 +29,13 @@ impl VoteSite {
         }
     }
 
+    fn key(&self) -> &'static str {
+        match self {
+            Self::FindRetros => "findretros",
+            Self::HabboRetros => "habboretros",
+        }
+    }
+
     fn base_url(&self) -> &'static str {
         match self {
             Self::FindRetros => "https://findretros.com",
@@ -37,7 +44,7 @@ impl VoteSite {
     }
 }
 
-/// Sends players who have not voted today to the vote page before they enter the hotel.
+/// Asks players who have not voted in the last 24 hours to vote before they enter the hotel.
 #[middleware]
 pub async fn require_vote(config: Section<VoteConfig>, mut request: Request, next: Next) -> laravel::Result<Response> {
     if !config.enabled {
@@ -64,7 +71,7 @@ pub async fn require_vote(config: Section<VoteConfig>, mut request: Request, nex
 
 async fn has_voted(site: &VoteSite, config: &VoteConfig, request: &mut Request) -> laravel::Result<bool> {
     let ip = request.ip().to_string();
-    let cache_key = format!("voted.{ip}");
+    let cache_key = format!("voted.{}.{ip}", site.key());
 
     if ip == "127.0.0.1" || asks_to_skip(request).await? || cache::has(&cache_key).await? {
         return Ok(true);
@@ -92,13 +99,19 @@ async fn has_voted(site: &VoteSite, config: &VoteConfig, request: &mut Request) 
         Err(error) => return Err(error.into()),
     };
 
-    if matches!(response.text().trim(), "1" | "2") {
-        cache::put(&cache_key, true, 30.minutes()).await?;
+    match response.text().trim() {
+        "2" => {
+            cache::put(&cache_key, true, 30.minutes()).await?;
 
-        return Ok(true);
+            Ok(true)
+        }
+        "3" => Ok(false),
+        _ => {
+            tracing::warn!("Vote site verification gave an unknown answer.");
+
+            Ok(true)
+        }
     }
-
-    Ok(false)
 }
 
 async fn asks_to_skip(request: &mut Request) -> laravel::Result<bool> {
