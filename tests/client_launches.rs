@@ -346,6 +346,54 @@ async fn a_missing_or_unknown_vote_site_falls_back_to_findretros(app: Applicatio
 }
 
 #[laravel::test(app = with_findretros)]
+async fn a_vote_on_one_site_does_not_count_after_the_hotel_switches(app: Application) -> laravel::Result<()> {
+    set_setting("vote_site", "findretros").await?;
+    let _http = client::fake()
+        .with("findretros.com/legacy/validate*", "2")
+        .with("www.habboretros.com/legacy/validate*", "3");
+    let player = User::factory().create().await?;
+
+    app.post(route!(client_launches::store)?)
+        .acting_as(&player)
+        .with_ip(VISITOR)
+        .json(json!({}))
+        .await
+        .assert_ok();
+
+    set_setting("vote_site", "habboretros").await?;
+
+    app.post(route!(client_launches::store)?)
+        .acting_as(&player)
+        .with_ip(VISITOR)
+        .json(json!({}))
+        .await
+        .assert_forbidden();
+
+    Ok(())
+}
+
+#[laravel::test(app = with_findretros)]
+async fn players_enter_but_are_checked_again_after_an_unknown_answer(app: Application) -> laravel::Result<()> {
+    for answer in ["1", "<html>maintenance</html>"] {
+        let http = client::fake().with("findretros.com/legacy/validate*", answer);
+        let player = User::factory().create().await?;
+
+        for _ in 0..2 {
+            app.post(route!(client_launches::store)?)
+                .acting_as(&player)
+                .with_ip(VISITOR)
+                .json(json!({}))
+                .await
+                .assert_ok();
+        }
+
+        http.assert_sent_count(2);
+    }
+
+    Ok(())
+}
+
+#[laravel::test(app = with_findretros)]
 async fn a_vote_is_remembered_for_half_an_hour(app: Application) -> laravel::Result<()> {
     let http = client::fake().with("findretros.com/legacy/validate*", " 2\n");
     let player = User::factory().create().await?;
