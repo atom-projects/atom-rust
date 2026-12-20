@@ -233,7 +233,7 @@ async fn launches_are_throttled(app: Application) -> laravel::Result<()> {
 
 #[laravel::test(app = with_findretros)]
 async fn players_who_have_not_voted_are_sent_to_vote(app: Application) -> laravel::Result<()> {
-    let http = client::fake().with("findretros.com/validate.php*", "0");
+    let http = client::fake().with("findretros.com/legacy/validate*", "3");
     let player = User::factory().create().await?;
 
     app.post(route!(client_launches::store)?)
@@ -249,7 +249,7 @@ async fn players_who_have_not_voted_are_sent_to_vote(app: Application) -> larave
         }));
 
     http.assert_sent(|request| {
-        request.url() == "https://findretros.com/validate.php?user=Example&ip=203.0.113.7"
+        request.url() == "https://findretros.com/legacy/validate?user=Example&ip=203.0.113.7"
             && request.has_header("accept", "text/plain")
     });
     assert_eq!(ticket(&player).await?.auth_ticket, None);
@@ -257,9 +257,97 @@ async fn players_who_have_not_voted_are_sent_to_vote(app: Application) -> larave
     Ok(())
 }
 
+#[laravel::test]
+async fn a_new_install_votes_on_findretros(_app: Application) -> laravel::Result<()> {
+    let site: Option<String> = db::table("website_settings")
+        .filter(col("key").eq("vote_site"))
+        .value("value")
+        .await?;
+
+    assert_eq!(site.as_deref(), Some("findretros"));
+
+    Ok(())
+}
+
+#[laravel::test(app = with_findretros)]
+async fn hotels_can_send_players_to_vote_on_habboretros(app: Application) -> laravel::Result<()> {
+    set_setting("vote_site", "habboretros").await?;
+    let http = client::fake().with("www.habboretros.com/legacy/validate*", "3");
+    let player = User::factory().create().await?;
+
+    app.post(route!(client_launches::store)?)
+        .acting_as(&player)
+        .with_ip(VISITOR)
+        .json(json!({ "client": "nitro" }))
+        .await
+        .assert_forbidden()
+        .assert_exact_json(json!({
+            "code": "vote_required",
+            "message": "Please vote before entering the hotel.",
+            "vote_url": "https://www.habboretros.com/servers/Example/vote?minimal=1&return=1",
+        }));
+
+    http.assert_sent(|request| {
+        request.url() == "https://www.habboretros.com/legacy/validate?user=Example&ip=203.0.113.7"
+            && request.has_header("accept", "text/plain")
+    });
+
+    Ok(())
+}
+
+#[laravel::test(app = with_findretros)]
+async fn players_who_voted_on_habboretros_enter_the_hotel(app: Application) -> laravel::Result<()> {
+    set_setting("vote_site", "habboretros").await?;
+    let http = client::fake().with("www.habboretros.com/legacy/validate*", "2");
+    let player = User::factory().create().await?;
+
+    app.post(route!(client_launches::store)?)
+        .acting_as(&player)
+        .with_ip(VISITOR)
+        .json(json!({}))
+        .await
+        .assert_ok();
+
+    http.assert_sent_count(1);
+
+    Ok(())
+}
+
+#[laravel::test(app = with_findretros)]
+async fn a_missing_or_unknown_vote_site_falls_back_to_findretros(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("findretros.com/legacy/validate*", "3");
+    let player = User::factory().create().await?;
+
+    for site in [None, Some("otherretros")] {
+        match site {
+            Some(site) => set_setting("vote_site", site).await?,
+            None => {
+                db::table("website_settings")
+                    .filter(col("key").eq("vote_site"))
+                    .delete()
+                    .await?;
+                app::models::Settings::forget().await?;
+            }
+        }
+
+        app.post(route!(client_launches::store)?)
+            .acting_as(&player)
+            .with_ip(VISITOR)
+            .json(json!({}))
+            .await
+            .assert_forbidden()
+            .assert_json_path(
+                "vote_url",
+                "https://findretros.com/servers/Example/vote?minimal=1&return=1",
+            );
+    }
+
+    Ok(())
+}
+
 #[laravel::test(app = with_findretros)]
 async fn a_vote_is_remembered_for_half_an_hour(app: Application) -> laravel::Result<()> {
-    let http = client::fake().with("findretros.com/validate.php*", " 2\n");
+    let http = client::fake().with("findretros.com/legacy/validate*", " 2\n");
     let player = User::factory().create().await?;
 
     for _ in 0..2 {

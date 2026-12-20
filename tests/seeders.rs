@@ -68,7 +68,7 @@ async fn a_fresh_install_gets_the_default_content(app: Application) -> laravel::
     app.seed(app::seeders::database).await;
 
     for (table, rows) in [
-        ("website_settings", 62),
+        ("website_settings", 63),
         ("website_languages", 12),
         ("website_permissions", 7),
         ("website_wordfilter", 12),
