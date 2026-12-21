@@ -4,6 +4,7 @@ use laravel::http::client::{self, Backoff};
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use crate::config::client::VoteConfig;
 use crate::models::Settings;
@@ -57,10 +58,18 @@ pub async fn require_vote(config: Section<VoteConfig>, request: Request, next: N
         return Ok(next.run(request).await);
     }
 
+    let Some(name) = config.name() else {
+        if cache::add("vote-site-name-missing", true, 10.minutes()).await? {
+            tracing::warn!("The vote check is on, but VOTE_SITE_NAME is not set. Players enter without a vote.");
+        }
+
+        return Ok(next.run(request).await);
+    };
+
     let settings = Settings::load().await?;
     let site = VoteSite::from_setting(settings.get("vote_site")).await?;
 
-    if has_voted(&site, &config, &request).await? {
+    if has_voted(&site, name, &request).await? {
         return Ok(next.run(request).await);
     }
 
@@ -69,15 +78,19 @@ pub async fn require_vote(config: Section<VoteConfig>, request: Request, next: N
         Json(json!({
             "code": "vote_required",
             "message": "Please vote before entering the hotel.",
-            "vote_url": vote_url(&site, &config),
+            "vote_url": vote_url(&site, name),
         })),
     )
         .into_response())
 }
 
-async fn has_voted(site: &VoteSite, config: &VoteConfig, request: &Request) -> laravel::Result<bool> {
+async fn has_voted(site: &VoteSite, name: &str, request: &Request) -> laravel::Result<bool> {
     let ip = request.ip().to_string();
-    let cache_key = format!("voted.{}.{ip}", site.key());
+    let cache_key = format!(
+        "voted.{}.{}.{ip}",
+        site.key(),
+        hex::encode(Sha256::digest(name.as_bytes()))
+    );
 
     if matches!(ip.as_str(), "127.0.0.1" | "::1") || cache::has(&cache_key).await? {
         return Ok(true);
@@ -86,7 +99,7 @@ async fn has_voted(site: &VoteSite, config: &VoteConfig, request: &Request) -> l
     let url = format!(
         "{}/legacy/validate?user={}&ip={}",
         site.base_url(),
-        php::raw_url_encode(config.name()),
+        php::raw_url_encode(name),
         php::raw_url_encode(&ip)
     );
     let response = client::get(url)
@@ -125,10 +138,10 @@ async fn has_voted(site: &VoteSite, config: &VoteConfig, request: &Request) -> l
     }
 }
 
-fn vote_url(site: &VoteSite, config: &VoteConfig) -> String {
+fn vote_url(site: &VoteSite, name: &str) -> String {
     format!(
         "{}/servers/{}/vote?minimal=1&return=1",
         site.base_url(),
-        php::raw_url_encode(config.name())
+        php::raw_url_encode(name)
     )
 }

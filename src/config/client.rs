@@ -57,8 +57,13 @@ impl VoteConfig {
         self.enabled.or(self.old_enabled).unwrap_or(false)
     }
 
-    pub fn name(&self) -> &str {
-        self.name.as_deref().or(self.old_name.as_deref()).unwrap_or("Example")
+    /// The server name on the vote site. `Example` is the placeholder from older `.env` files, not a name.
+    pub fn name(&self) -> Option<&str> {
+        [&self.name, &self.old_name]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+            .find(|name| *name != "Example")
     }
 }
 
