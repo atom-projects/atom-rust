@@ -39,7 +39,7 @@ impl VoteSite {
     fn base_url(&self) -> &'static str {
         match self {
             Self::FindRetros => "https://findretros.com",
-            Self::HabboRetros => "https://www.habboretros.com",
+            Self::HabboRetros => "https://habboretros.com",
         }
     }
 }
