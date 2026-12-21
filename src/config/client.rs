@@ -42,10 +42,24 @@ pub struct FlashConfig {
 
 #[derive(Debug, Clone, Section)]
 pub struct VoteConfig {
-    #[env("FINDRETROS_ENABLED", default = false)]
-    pub enabled: bool,
-    #[env("FINDRETROS_NAME", default = "Example")]
-    pub name: String,
+    #[env("VOTE_SITE_ENABLED")]
+    enabled: Option<bool>,
+    #[env("FINDRETROS_ENABLED")]
+    old_enabled: Option<bool>,
+    #[env("VOTE_SITE_NAME")]
+    name: Option<String>,
+    #[env("FINDRETROS_NAME")]
+    old_name: Option<String>,
+}
+
+impl VoteConfig {
+    pub fn enabled(&self) -> bool {
+        self.enabled.or(self.old_enabled).unwrap_or(false)
+    }
+
+    pub fn name(&self) -> &str {
+        self.name.as_deref().or(self.old_name.as_deref()).unwrap_or("Example")
+    }
 }
 
 #[derive(Debug, Clone, Section)]

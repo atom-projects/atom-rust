@@ -41,6 +41,12 @@ The build runs in the background and the setup page shows its progress. Without 
 
 To update an installed hotel, run `./atom-rust migrate --force`. A database that PHP Atom CMS already set up only gets the migrations it does not have yet.
 
+Vote site changes:
+
+- The vote site is now the `vote_site` website setting (`findretros` or `habboretros`). The default is `findretros`.
+- `FINDRETROS_API` is no longer read. If you used it to point at HabboRetros, set `vote_site` to `habboretros`.
+- `VOTE_SITE_ENABLED` and `VOTE_SITE_NAME` replace `FINDRETROS_ENABLED` and `FINDRETROS_NAME`. The old names still work.
+
 `install` runs `db:seed`, which adds the same default content as the PHP installer: settings, permissions, the shop, rules, help center pages, home items with their images, and an `Admin` player with a random password when no player has the top rank. You can run it again without getting duplicate rows. As in PHP, a second run resets the default shop categories, items and packages to their default values. To run one seeder, name it, for example `laravel db:seed housekeeping_permissions`. The seeders are in `database/seeders` and have the PHP seeder names in snake case.
 
 ## Production

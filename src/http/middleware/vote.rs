@@ -15,17 +15,28 @@ struct VoteBypass {
     novote: Sometimes<Option<serde_json::Value>>,
 }
 
-/// Every vote site has the same keyless IP check and vote page, so a site needs only its key and base URL.
+/// A vote site that answers the `/legacy/validate` IP check and serves a `/servers/{name}/vote` page.
 enum VoteSite {
     FindRetros,
     HabboRetros,
 }
 
 impl VoteSite {
-    fn from_setting(value: Option<&str>) -> Self {
-        match value {
-            Some("habboretros") => Self::HabboRetros,
-            _ => Self::FindRetros,
+    /// Reads the `vote_site` setting. An unknown, non-empty value uses FindRetros and is logged at most
+    /// once every 10 minutes.
+    async fn from_setting(value: Option<&str>) -> laravel::Result<Self> {
+        let value = value.unwrap_or_default().trim().to_lowercase();
+
+        match value.as_str() {
+            "habboretros" => Ok(Self::HabboRetros),
+            "" | "findretros" => Ok(Self::FindRetros),
+            _ => {
+                if cache::add("website-setting-refused:vote_site", true, 10.minutes()).await? {
+                    tracing::warn!(value, "Unknown `vote_site` setting; using FindRetros.");
+                }
+
+                Ok(Self::FindRetros)
+            }
         }
     }
 
@@ -44,15 +55,16 @@ impl VoteSite {
     }
 }
 
-/// Asks players who have not voted in the last 24 hours to vote before they enter the hotel.
+/// Answers 403 with the vote page address when the vote site says the player has not voted in the last
+/// 24 hours.
 #[middleware]
 pub async fn require_vote(config: Section<VoteConfig>, mut request: Request, next: Next) -> laravel::Result<Response> {
-    if !config.enabled {
+    if !config.enabled() {
         return Ok(next.run(request).await);
     }
 
     let settings = Settings::load().await?;
-    let site = VoteSite::from_setting(settings.get("vote_site"));
+    let site = VoteSite::from_setting(settings.get("vote_site")).await?;
 
     if has_voted(&site, &config, &mut request).await? {
         return Ok(next.run(request).await);
@@ -73,12 +85,17 @@ async fn has_voted(site: &VoteSite, config: &VoteConfig, request: &mut Request) 
     let ip = request.ip().to_string();
     let cache_key = format!("voted.{}.{ip}", site.key());
 
-    if ip == "127.0.0.1" || asks_to_skip(request).await? || cache::has(&cache_key).await? {
+    if matches!(ip.as_str(), "127.0.0.1" | "::1") || asks_to_skip(request).await? || cache::has(&cache_key).await? {
         return Ok(true);
     }
 
-    let response = client::get(format!("{}/legacy/validate", site.base_url()))
-        .query([("user", config.name.as_str()), ("ip", ip.as_str())])
+    let url = format!(
+        "{}/legacy/validate?user={}&ip={}",
+        site.base_url(),
+        php::raw_url_encode(config.name()),
+        php::raw_url_encode(&ip)
+    );
+    let response = client::get(url)
         .accept("text/plain")
         .timeout(10.seconds())
         .retry(3, Backoff::exponential(200.milliseconds()))
@@ -135,6 +152,6 @@ fn vote_url(site: &VoteSite, config: &VoteConfig) -> String {
     format!(
         "{}/servers/{}/vote?minimal=1&return=1",
         site.base_url(),
-        php::raw_url_encode(&config.name)
+        php::raw_url_encode(config.name())
     )
 }
