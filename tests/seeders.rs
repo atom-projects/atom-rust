@@ -214,6 +214,31 @@ async fn settings_seeding_keeps_only_one_captcha(app: Application) -> laravel::R
 }
 
 #[laravel::test]
+async fn settings_seeding_adds_the_vote_site_and_keeps_a_chosen_one(app: Application) -> laravel::Result<()> {
+    db::table("website_settings")
+        .filter(col("key").eq("vote_site"))
+        .delete()
+        .await?;
+
+    app.seed(app::seeders::website_settings).await;
+    app.assert_database_has("website_settings", json!({ "key": "vote_site", "value": "findretros" }))
+        .await;
+
+    db::table("website_settings")
+        .filter(col("key").eq("vote_site"))
+        .update(values! { value: "habboretros" })
+        .await?;
+    app.seed(app::seeders::website_settings).await;
+    app.assert_database_has(
+        "website_settings",
+        json!({ "key": "vote_site", "value": "habboretros" }),
+    )
+    .await;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_welcome_article_escapes_the_hotel_name(app: Application) -> laravel::Result<()> {
     storage::fake("public")?;
     plus_fresh_install_roles().await?;
