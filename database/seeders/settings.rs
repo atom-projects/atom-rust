@@ -71,7 +71,7 @@ fn maintenance_message(hotel_name: &str) -> String {
     )
 }
 
-const SETTINGS: [(&str, &str, &str); 57] = [
+const SETTINGS: [(&str, &str, &str); 58] = [
     ("theme", "dusk", "Specifies the active CMS theme (dusk, atom)"),
     ("hotel_name", "Atom", "Specifies the name of the hotel"),
     (
@@ -324,6 +324,11 @@ const SETTINGS: [(&str, &str, &str); 57] = [
         "enable_client_buttons",
         "0",
         "Shows the home, reload, fullscreen and online count buttons in the client (0 = off, 1 = on)",
+    ),
+    (
+        "vote_site",
+        "findretros",
+        "The vote site players must vote on before they enter the hotel (findretros or habboretros)",
     ),
     (
         "enable_discord_webhook",

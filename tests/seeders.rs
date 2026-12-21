@@ -68,7 +68,7 @@ async fn a_fresh_install_gets_the_default_content(app: Application) -> laravel::
     app.seed(app::seeders::database).await;
 
     for (table, rows) in [
-        ("website_settings", 62),
+        ("website_settings", 63),
         ("website_languages", 12),
         ("website_permissions", 7),
         ("website_wordfilter", 12),
@@ -207,6 +207,31 @@ async fn settings_seeding_keeps_only_one_captcha(app: Application) -> laravel::R
     app.assert_database_has(
         "website_settings",
         json!({ "key": "cloudflare_turnstile_enabled", "value": "0" }),
+    )
+    .await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn settings_seeding_adds_the_vote_site_and_keeps_a_chosen_one(app: Application) -> laravel::Result<()> {
+    db::table("website_settings")
+        .filter(col("key").eq("vote_site"))
+        .delete()
+        .await?;
+
+    app.seed(app::seeders::website_settings).await;
+    app.assert_database_has("website_settings", json!({ "key": "vote_site", "value": "findretros" }))
+        .await;
+
+    db::table("website_settings")
+        .filter(col("key").eq("vote_site"))
+        .update(values! { value: "habboretros" })
+        .await?;
+    app.seed(app::seeders::website_settings).await;
+    app.assert_database_has(
+        "website_settings",
+        json!({ "key": "vote_site", "value": "habboretros" }),
     )
     .await;
 

@@ -1,16 +1,16 @@
 mod api_errors;
 mod api_limit;
-mod find_retros;
 mod guest_only;
 mod installer;
 mod ip_reputation;
+mod vote;
 
 use crate::models::{Ban, Settings, User};
 use crate::support::permissions;
-pub use find_retros::find_retros_vote;
 pub use ip_reputation::vpn_checker;
 use laravel::auth::Auth;
 use laravel::cache;
+pub use vote::require_vote;
 mod cross_origin;
 
 use laravel::http::{Next, middleware};
