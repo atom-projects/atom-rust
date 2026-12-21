@@ -272,7 +272,7 @@ async fn a_new_install_votes_on_findretros(_app: Application) -> laravel::Result
 #[laravel::test(app = with_findretros)]
 async fn hotels_can_send_players_to_vote_on_habboretros(app: Application) -> laravel::Result<()> {
     set_setting("vote_site", "habboretros").await?;
-    let http = client::fake().with("www.habboretros.com/legacy/validate*", "3");
+    let http = client::fake().with("habboretros.com/legacy/validate*", "3");
     let player = User::factory().create().await?;
 
     app.post(route!(client_launches::store)?)
@@ -284,11 +284,11 @@ async fn hotels_can_send_players_to_vote_on_habboretros(app: Application) -> lar
         .assert_exact_json(json!({
             "code": "vote_required",
             "message": "Please vote before entering the hotel.",
-            "vote_url": "https://www.habboretros.com/servers/Example/vote?minimal=1&return=1",
+            "vote_url": "https://habboretros.com/servers/Example/vote?minimal=1&return=1",
         }));
 
     http.assert_sent(|request| {
-        request.url() == "https://www.habboretros.com/legacy/validate?user=Example&ip=203.0.113.7"
+        request.url() == "https://habboretros.com/legacy/validate?user=Example&ip=203.0.113.7"
             && request.has_header("accept", "text/plain")
     });
 
@@ -298,7 +298,7 @@ async fn hotels_can_send_players_to_vote_on_habboretros(app: Application) -> lar
 #[laravel::test(app = with_findretros)]
 async fn players_who_voted_on_habboretros_enter_the_hotel(app: Application) -> laravel::Result<()> {
     set_setting("vote_site", "habboretros").await?;
-    let http = client::fake().with("www.habboretros.com/legacy/validate*", "2");
+    let http = client::fake().with("habboretros.com/legacy/validate*", "2");
     let player = User::factory().create().await?;
 
     app.post(route!(client_launches::store)?)
@@ -350,7 +350,7 @@ async fn a_vote_on_one_site_does_not_count_after_the_hotel_switches(app: Applica
     set_setting("vote_site", "findretros").await?;
     let _http = client::fake()
         .with("findretros.com/legacy/validate*", "2")
-        .with("www.habboretros.com/legacy/validate*", "3");
+        .with("habboretros.com/legacy/validate*", "3");
     let player = User::factory().create().await?;
 
     app.post(route!(client_launches::store)?)
