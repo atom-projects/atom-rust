@@ -1,5 +1,6 @@
 use app::http::handlers::client_launches;
 use app::models::{IpBlacklist, IpWhitelist, User};
+use laravel::cache::{CacheManager, MemoryStore};
 use laravel::db::{self, col, values};
 use laravel::http::client;
 use laravel::model::create;
@@ -39,11 +40,29 @@ async fn ticket(user: &User) -> laravel::Result<Ticket> {
 }
 
 fn with_vote_site() -> Application {
-    app::testing::configure().with_env("VOTE_SITE_ENABLED", "true").create()
+    with_vote_site_name("atom-hotel")
+}
+
+fn with_vote_site_name(name: &str) -> Application {
+    app::testing::configure()
+        .with_env("VOTE_SITE_ENABLED", "true")
+        .with_env("VOTE_SITE_NAME", name)
+        .with_env("FINDRETROS_NAME", "")
+        .create()
+}
+
+fn with_example_vote_name() -> Application {
+    with_vote_site_name("Example")
+}
+
+fn without_vote_site_name() -> Application {
+    with_vote_site_name("")
 }
 
 fn with_old_vote_names() -> Application {
     app::testing::configure()
+        .with_env("VOTE_SITE_ENABLED", "")
+        .with_env("VOTE_SITE_NAME", "")
         .with_env("FINDRETROS_ENABLED", "true")
         .with_env("FINDRETROS_NAME", "Old Hotel")
         .create()
@@ -58,11 +77,24 @@ fn with_both_vote_names() -> Application {
         .create()
 }
 
-fn with_spaced_name() -> Application {
+fn with_example_and_old_vote_names() -> Application {
     app::testing::configure()
         .with_env("VOTE_SITE_ENABLED", "true")
-        .with_env("VOTE_SITE_NAME", "Atom Hotel")
+        .with_env("VOTE_SITE_NAME", "Example")
+        .with_env("FINDRETROS_NAME", "Old Hotel")
         .create()
+}
+
+fn with_new_vote_check_off() -> Application {
+    app::testing::configure()
+        .with_env("VOTE_SITE_ENABLED", "false")
+        .with_env("FINDRETROS_ENABLED", "true")
+        .with_env("FINDRETROS_NAME", "Old Hotel")
+        .create()
+}
+
+fn with_spaced_name() -> Application {
+    with_vote_site_name("Atom Hotel")
 }
 
 fn with_air() -> Application {
@@ -266,11 +298,11 @@ async fn players_who_have_not_voted_are_sent_to_vote(app: Application) -> larave
         .assert_exact_json(json!({
             "code": "vote_required",
             "message": "Please vote before entering the hotel.",
-            "vote_url": "https://findretros.com/servers/Example/vote?minimal=1&return=1",
+            "vote_url": "https://findretros.com/servers/atom-hotel/vote?minimal=1&return=1",
         }));
 
     http.assert_sent(|request| {
-        request.url() == "https://findretros.com/legacy/validate?user=Example&ip=203.0.113.7"
+        request.url() == "https://findretros.com/legacy/validate?user=atom-hotel&ip=203.0.113.7"
             && request.has_header("accept", "text/plain")
     });
     assert_eq!(ticket(&player).await?.auth_ticket, None);
@@ -305,11 +337,11 @@ async fn hotels_can_send_players_to_vote_on_habboretros(app: Application) -> lar
         .assert_exact_json(json!({
             "code": "vote_required",
             "message": "Please vote before entering the hotel.",
-            "vote_url": "https://habboretros.com/servers/Example/vote?minimal=1&return=1",
+            "vote_url": "https://habboretros.com/servers/atom-hotel/vote?minimal=1&return=1",
         }));
 
     http.assert_sent(|request| {
-        request.url() == "https://habboretros.com/legacy/validate?user=Example&ip=203.0.113.7"
+        request.url() == "https://habboretros.com/legacy/validate?user=atom-hotel&ip=203.0.113.7"
             && request.has_header("accept", "text/plain")
     });
 
@@ -359,7 +391,7 @@ async fn a_missing_or_unknown_vote_site_falls_back_to_findretros(app: Applicatio
             .assert_forbidden()
             .assert_json_path(
                 "vote_url",
-                "https://findretros.com/servers/Example/vote?minimal=1&return=1",
+                "https://findretros.com/servers/atom-hotel/vote?minimal=1&return=1",
             );
     }
 
@@ -449,7 +481,7 @@ async fn the_vote_check_lets_players_in_when_findretros_is_down(app: Application
 }
 
 #[laravel::test(app = with_vote_site)]
-async fn local_and_novote_requests_skip_the_vote_check(app: Application) -> laravel::Result<()> {
+async fn local_requests_skip_the_vote_check(app: Application) -> laravel::Result<()> {
     let http = client::fake().with("findretros.com/*", "0");
     let player = User::factory().create().await?;
 
@@ -458,7 +490,120 @@ async fn local_and_novote_requests_skip_the_vote_check(app: Application) -> lara
         .json(json!({}))
         .await
         .assert_ok();
-    app.post(format!("{}?novote", route!(client_launches::store)?))
+
+    http.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test(app = with_vote_site)]
+async fn a_novote_value_does_not_skip_the_vote(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("findretros.com/legacy/validate*", "3");
+    let player = User::factory().create().await?;
+    let launch = route!(client_launches::store)?;
+
+    for (url, body) in [
+        (format!("{launch}?novote"), json!({ "client": "nitro" })),
+        (format!("{launch}?novote=1"), json!({ "client": "nitro" })),
+        (launch.to_string(), json!({ "client": "nitro", "novote": 1 })),
+    ] {
+        app.post(url)
+            .acting_as(&player)
+            .with_ip(VISITOR)
+            .json(body)
+            .await
+            .assert_forbidden()
+            .assert_json_path("code", "vote_required");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_vote_for_one_server_name_does_not_count_after_the_name_changes() -> laravel::Result<()> {
+    let votes = MemoryStore::default();
+
+    for (name, answer, status) in [
+        ("old-hotel", "2", StatusCode::OK),
+        ("new-hotel", "3", StatusCode::FORBIDDEN),
+    ] {
+        let app = with_vote_site_name(name);
+        app.resolve::<CacheManager>().await.add_store("memory", votes.clone());
+
+        app.scope(async || {
+            let http = client::fake().with("findretros.com/legacy/validate*", answer);
+            let player = User::factory().create().await?;
+
+            app.post(route!(client_launches::store)?)
+                .acting_as(&player)
+                .with_ip(VISITOR)
+                .json(json!({}))
+                .await
+                .assert_status(status);
+            http.assert_sent_count(1);
+
+            Ok::<_, laravel::Error>(())
+        })
+        .await?;
+    }
+
+    Ok(())
+}
+
+async fn assert_players_enter_without_a_server_name(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("findretros.com/*", "3");
+    let player = User::factory().create().await?;
+
+    for _ in 0..2 {
+        app.post(route!(client_launches::store)?)
+            .acting_as(&player)
+            .with_ip(VISITOR)
+            .json(json!({}))
+            .await
+            .assert_ok();
+    }
+
+    http.assert_nothing_sent();
+    assert!(laravel::cache::has("vote-site-name-missing").await?);
+
+    Ok(())
+}
+
+#[laravel::test(app = without_vote_site_name)]
+async fn players_enter_the_hotel_when_no_server_name_is_set(app: Application) -> laravel::Result<()> {
+    assert_players_enter_without_a_server_name(app).await
+}
+
+#[laravel::test(app = with_example_vote_name)]
+async fn the_example_name_is_not_a_server_name(app: Application) -> laravel::Result<()> {
+    assert_players_enter_without_a_server_name(app).await
+}
+
+#[laravel::test(app = with_example_and_old_vote_names)]
+async fn an_old_server_name_wins_over_the_example_name(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("findretros.com/legacy/validate*", "3");
+    let player = User::factory().create().await?;
+
+    app.post(route!(client_launches::store)?)
+        .acting_as(&player)
+        .with_ip(VISITOR)
+        .json(json!({}))
+        .await
+        .assert_forbidden()
+        .assert_json_path(
+            "vote_url",
+            "https://findretros.com/servers/Old%20Hotel/vote?minimal=1&return=1",
+        );
+
+    Ok(())
+}
+
+#[laravel::test(app = with_new_vote_check_off)]
+async fn a_new_false_wins_over_an_old_true(app: Application) -> laravel::Result<()> {
+    let http = client::fake().with("findretros.com/*", "3");
+    let player = User::factory().create().await?;
+
+    app.post(route!(client_launches::store)?)
         .acting_as(&player)
         .with_ip(VISITOR)
         .json(json!({}))
@@ -558,7 +703,7 @@ async fn the_vote_site_setting_ignores_case_and_spaces(app: Application) -> lara
         .assert_forbidden()
         .assert_json_path(
             "vote_url",
-            "https://habboretros.com/servers/Example/vote?minimal=1&return=1",
+            "https://habboretros.com/servers/atom-hotel/vote?minimal=1&return=1",
         );
 
     http.assert_sent_count(1);

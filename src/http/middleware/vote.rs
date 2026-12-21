@@ -3,17 +3,12 @@ use laravel::config::Section;
 use laravel::http::client::{self, Backoff};
 use laravel::http::{Next, middleware};
 use laravel::prelude::*;
-use laravel::validation::Sometimes;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 use crate::config::client::VoteConfig;
 use crate::models::Settings;
 use crate::support::php;
-
-#[laravel::input]
-struct VoteBypass {
-    novote: Sometimes<Option<serde_json::Value>>,
-}
 
 /// A vote site that answers the `/legacy/validate` IP check and serves a `/servers/{name}/vote` page.
 enum VoteSite {
@@ -58,15 +53,23 @@ impl VoteSite {
 /// Answers 403 with the vote page address when the vote site says the player has not voted in the last
 /// 24 hours.
 #[middleware]
-pub async fn require_vote(config: Section<VoteConfig>, mut request: Request, next: Next) -> laravel::Result<Response> {
+pub async fn require_vote(config: Section<VoteConfig>, request: Request, next: Next) -> laravel::Result<Response> {
     if !config.enabled() {
         return Ok(next.run(request).await);
     }
 
+    let Some(name) = config.name() else {
+        if cache::add("vote-site-name-missing", true, 10.minutes()).await? {
+            tracing::warn!("The vote check is on, but VOTE_SITE_NAME is not set. Players enter without a vote.");
+        }
+
+        return Ok(next.run(request).await);
+    };
+
     let settings = Settings::load().await?;
     let site = VoteSite::from_setting(settings.get("vote_site")).await?;
 
-    if has_voted(&site, &config, &mut request).await? {
+    if has_voted(&site, name, &request).await? {
         return Ok(next.run(request).await);
     }
 
@@ -75,24 +78,28 @@ pub async fn require_vote(config: Section<VoteConfig>, mut request: Request, nex
         Json(json!({
             "code": "vote_required",
             "message": "Please vote before entering the hotel.",
-            "vote_url": vote_url(&site, &config),
+            "vote_url": vote_url(&site, name),
         })),
     )
         .into_response())
 }
 
-async fn has_voted(site: &VoteSite, config: &VoteConfig, request: &mut Request) -> laravel::Result<bool> {
+async fn has_voted(site: &VoteSite, name: &str, request: &Request) -> laravel::Result<bool> {
     let ip = request.ip().to_string();
-    let cache_key = format!("voted.{}.{ip}", site.key());
+    let cache_key = format!(
+        "voted.{}.{}.{ip}",
+        site.key(),
+        hex::encode(Sha256::digest(name.as_bytes()))
+    );
 
-    if matches!(ip.as_str(), "127.0.0.1" | "::1") || asks_to_skip(request).await? || cache::has(&cache_key).await? {
+    if matches!(ip.as_str(), "127.0.0.1" | "::1") || cache::has(&cache_key).await? {
         return Ok(true);
     }
 
     let url = format!(
         "{}/legacy/validate?user={}&ip={}",
         site.base_url(),
-        php::raw_url_encode(config.name()),
+        php::raw_url_encode(name),
         php::raw_url_encode(&ip)
     );
     let response = client::get(url)
@@ -131,27 +138,10 @@ async fn has_voted(site: &VoteSite, config: &VoteConfig, request: &mut Request) 
     }
 }
 
-async fn asks_to_skip(request: &mut Request) -> laravel::Result<bool> {
-    let in_query = request
-        .uri()
-        .query()
-        .unwrap_or_default()
-        .split('&')
-        .any(|pair| pair.split('=').next() == Some("novote"));
-    if in_query {
-        return Ok(true);
-    }
-
-    request.load_input().await?;
-    let bypass: VoteBypass = request.parse()?;
-
-    Ok(!bypass.novote.is_missing())
-}
-
-fn vote_url(site: &VoteSite, config: &VoteConfig) -> String {
+fn vote_url(site: &VoteSite, name: &str) -> String {
     format!(
         "{}/servers/{}/vote?minimal=1&return=1",
         site.base_url(),
-        php::raw_url_encode(config.name())
+        php::raw_url_encode(name)
     )
 }
