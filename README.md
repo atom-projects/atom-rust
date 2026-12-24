@@ -60,6 +60,8 @@ When you use the plugin, do one of these, then restart the app:
 - Turn the website check off: set `VOTE_SITE_ENABLED=false` in `.env`.
 - Keep the website check, but use FindRetros for it: set `vote_site` to `findretros` and `VOTE_SITE_NAME` to your FindRetros server name.
 
+HabboRetros can show how many players are online in your hotel. Open the API page of your server on HabboRetros, paste `https://your-hotel.com/api/online-count` under "Online count" and choose "Test". When it asks which number is the count, pick `onlineCount`. This works with the plugin and with the website check.
+
 `install` runs `db:seed`, which adds the same default content as the PHP installer: settings, permissions, the shop, rules, help center pages, home items with their images, and an `Admin` player with a random password when no player has the top rank. You can run it again without getting duplicate rows. As in PHP, a second run resets the default shop categories, items and packages to their default values. To run one seeder, name it, for example `laravel db:seed housekeeping_permissions`. The seeders are in `database/seeders` and have the PHP seeder names in snake case.
 
 ## Production
